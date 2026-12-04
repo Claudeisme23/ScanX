@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Scan X</string>
+    <string name="scan">Scan document</string>
+    <string name="save">Save PDF to Downloads</string>
+    <string name="share">Share PDF</string>
+    <string name="ready">Tap "Scan document" to start.</string>
+    <string name="scan_done">Scan complete: %1$d page(s).</string>
+    <string name="saved">Saved to Downloads.</string>
+    <string name="error">Something went wrong. Make sure Google Play services is up to date.</string>
+</resources>
