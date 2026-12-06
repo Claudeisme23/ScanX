@@ -65,6 +65,8 @@ class PagesActivity : LockedActivity() {
         }).attachToRecyclerView(grid)
 
         findViewById<Button>(R.id.backBtn).setOnClickListener { finish() }
+        Motion.press(findViewById(R.id.backBtn), findViewById(R.id.rotateBtn), findViewById(R.id.deleteBtn),
+            findViewById(R.id.extractBtn), findViewById(R.id.doneBtn))
         findViewById<Button>(R.id.rotateBtn).setOnClickListener { rotate() }
         findViewById<Button>(R.id.deleteBtn).setOnClickListener { delete() }
         findViewById<Button>(R.id.extractBtn).setOnClickListener { extract() }

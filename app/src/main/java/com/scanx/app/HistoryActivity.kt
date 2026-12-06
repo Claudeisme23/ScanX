@@ -73,6 +73,7 @@ class HistoryActivity : LockedActivity() {
         onBackPressedDispatcher.addCallback(this, exitSelection)
 
         findViewById<Button>(R.id.backBtn).setOnClickListener { finish() }
+        Motion.press(findViewById(R.id.backBtn), findViewById(R.id.cancelSelect), mergeBtn, compareBtn)
         findViewById<Button>(R.id.cancelSelect).setOnClickListener { clearSelection() }
         mergeBtn.setOnClickListener { merge() }
         findViewById<EditText>(R.id.search).doAfterTextChanged {
@@ -105,11 +106,13 @@ class HistoryActivity : LockedActivity() {
 
     private fun load() {
         background({ ScanStore.list(this).map { Entry(it, ScanStore.text(it)) } }) { entries ->
+            val first = all.isEmpty()
             all = entries
             selection.retainAll(entries.map { it.scan.id }.toSet())
             buildFolderChips()
             applyFilter()
             updateSelectionUi()
+            if (first) findViewById<RecyclerView>(R.id.list).scheduleLayoutAnimation()
         }
     }
 
@@ -145,7 +148,7 @@ class HistoryActivity : LockedActivity() {
             (folder.isEmpty() || e.scan.folder == folder) && (query.isEmpty() || e.haystack.contains(query))
         }
         adapter.submit(shown)
-        empty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
+        Motion.fade(empty, shown.isEmpty())
         empty.setText(if (all.isEmpty()) R.string.history_empty else R.string.no_results)
     }
 
@@ -178,7 +181,7 @@ class HistoryActivity : LockedActivity() {
     private fun updateSelectionUi() {
         val n = selection.size
         exitSelection.isEnabled = n > 0
-        selectionBar.visibility = if (n > 0) View.VISIBLE else View.GONE
+        Motion.reveal(selectionBar, n > 0)
         header.text = if (n > 0) getString(R.string.selected_count, n) else getString(R.string.history)
         mergeBtn.text = getString(R.string.merge_count, n)
         mergeBtn.isEnabled = n >= 2

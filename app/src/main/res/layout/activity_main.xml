@@ -61,6 +61,7 @@
                 android:clipToOutline="true">
 
                 <ImageView
+                    android:id="@+id/mark"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:contentDescription="@null"
@@ -183,6 +184,15 @@
                 android:paddingBottom="6dp"
                 android:textColor="@color/tag_ink"
                 android:textSize="14sp" />
+
+            <!-- One accent pass over a fresh scan, like the scanner reading it -->
+            <View
+                android:id="@+id/previewSweep"
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:alpha="0"
+                android:background="@color/accent"
+                android:elevation="10dp" />
         </FrameLayout>
 
         <!-- Recognized text; long results scroll inside the box -->

@@ -63,7 +63,7 @@ class ExpensesActivity : LockedActivity() {
         background({ ExpenseStore.list(this) }) { list ->
             items = list
             adapter.notifyDataSetChanged()
-            empty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+            Motion.fade(empty, list.isEmpty())
             findViewById<View>(R.id.exportBtn).isEnabled = list.isNotEmpty()
             summary.text = if (list.isEmpty()) "" else getString(
                 R.string.expenses_total, money.format(list.sumOf { it.amount }),

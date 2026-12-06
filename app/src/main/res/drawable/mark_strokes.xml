@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The X from the launcher icon as two strokes, so the intro can draw them one after the other. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <path android:name="x1" android:pathData="M19.2,18 L52.8,54"
+        android:strokeWidth="1.6" android:strokeColor="#FFFFFFFF" android:trimPathEnd="0" />
+    <path android:name="x2" android:pathData="M52.8,18 L19.2,54"
+        android:strokeWidth="1.6" android:strokeColor="#FFFFFFFF" android:trimPathEnd="0" />
+</vector>

@@ -138,6 +138,8 @@ class MainActivity : LockedActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The launch screen draws the mark, then glides into the home logo (see handOffFromSplash).
+        val splash = try { androidx.core.splashscreen.SplashScreen.installSplashScreen(this) } catch (_: Exception) { null }
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
@@ -188,12 +190,22 @@ class MainActivity : LockedActivity() {
         }
 
         // Start the intro once the first frame is laid out, so it isn't lost behind the launch screen.
-        if (savedInstanceState == null) {
+        if (savedInstanceState == null && !Motion.reduced(this)) {
             listOf(logo, findViewById(R.id.title), status, detail, scanBtn).forEach { it.alpha = 0f }
-            logo.post { playIntro() }
+            var handled = false
+            try {
+                splash?.setOnExitAnimationListener { provider ->
+                    handled = true
+                    handOffFromSplash(provider)
+                }
+            } catch (_: Exception) {}
+            // No launch screen this time (or it was skipped): play the full intro here.
+            logo.postDelayed({ if (!handled && !introStarted) playIntro(drawMark = true) }, 1200)
+        }
+        if (savedInstanceState == null) {
             val plainLaunch = intent?.action == null || intent?.action == Intent.ACTION_MAIN
             handleShared(intent)
-            if (plainLaunch) logo.postDelayed({ firstRunExtras() }, 1300)
+            if (plainLaunch) logo.postDelayed({ firstRunExtras() }, 1900)
         }
         setupLookup()
     }
@@ -460,12 +472,15 @@ class MainActivity : LockedActivity() {
                 .forEachIndexed { i, v ->
                     v.alpha = 0f
                     v.translationY = 24f * dp
-                    v.animate().alpha(1f).translationY(0f)
-                        .setStartDelay(i * 70L).setDuration(380)
-                        .setInterpolator(DecelerateInterpolator()).start()
+                    if (v.id == R.id.previewCard) { v.scaleX = 0.97f; v.scaleY = 0.97f }
+                    v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                        .setStartDelay(i * 60L).setDuration(420)
+                        .setInterpolator(Motion.ease).start()
                 }
+            if (fresh) sweepPreview()
         }
-        if (home.visibility == View.VISIBLE) home.animate().alpha(0f).setDuration(180).withEndAction(enter).start()
+        if (home.visibility == View.VISIBLE) home.animate().alpha(0f).scaleX(0.98f).scaleY(0.98f).setDuration(180)
+            .withEndAction { home.scaleX = 1f; home.scaleY = 1f; enter() }.start()
         else enter()
     }
 
@@ -477,12 +492,15 @@ class MainActivity : LockedActivity() {
         hideKeyboard()
         backToHome.isEnabled = false
         setStatus(getString(R.string.ready), getString(R.string.ready_detail))
-        result.animate().alpha(0f).setDuration(160).withEndAction {
+        result.animate().alpha(0f).translationY(12f * dp).setDuration(160).withEndAction {
             result.visibility = View.GONE
             result.alpha = 1f
+            result.translationY = 0f
             home.visibility = View.VISIBLE
             home.alpha = 0f
-            home.animate().alpha(1f).setDuration(260).start()
+            home.scaleX = 0.98f
+            home.scaleY = 0.98f
+            home.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(Motion.ease).start()
         }.start()
     }
 
@@ -1754,24 +1772,124 @@ class MainActivity : LockedActivity() {
 
     // ---- Motion: short, quiet, and always ending at rest. ----
 
-    /** Logo settles in, then the title, status and button rise into place one after another. */
-    private fun playIntro() {
+    private var introStarted = false
+
+    /**
+     * The launch screen's mark flies to where the home logo sits and shrinks to its size, while the
+     * launch background fades away. The home intro then picks up with the mark already drawn.
+     */
+    private fun handOffFromSplash(provider: androidx.core.splashscreen.SplashScreenViewProvider) {
+        try {
+            val splashView = provider.view
+            val icon = provider.iconView
+            val iconLoc = IntArray(2).also { icon.getLocationOnScreen(it) }
+            val logoLoc = IntArray(2).also { logo.getLocationOnScreen(it) }
+            if (icon.width == 0 || logo.width == 0) throw IllegalStateException("not laid out")
+            // The X spans 33.6 of 108 units in the splash icon and 33.6 of 72 in the home mark.
+            val scale = (logo.width * 108f / 72f) / icon.width
+            val dx = (logoLoc[0] + logo.width / 2f) - (iconLoc[0] + icon.width / 2f)
+            val dy = (logoLoc[1] + logo.height / 2f) - (iconLoc[1] + icon.height / 2f)
+            playIntro(drawMark = false)
+            icon.animate().translationX(dx).translationY(dy).scaleX(scale).scaleY(scale)
+                .setDuration(520).setInterpolator(Motion.ease).start()
+            splashView.animate().alpha(0f).setStartDelay(260).setDuration(320)
+                .withEndAction { provider.remove() }.start()
+        } catch (e: Exception) {
+            try { provider.remove() } catch (_: Exception) {}
+            if (!introStarted) playIntro(drawMark = true)
+        }
+    }
+
+    /**
+     * The intro: the logo card opens up, the X draws itself stroke by stroke (unless the launch
+     * screen already drew it), the scan line passes over it once and settles, then the title,
+     * status and Scan button rise into place one after another.
+     */
+    private fun playIntro(drawMark: Boolean) {
+        if (introStarted) return
+        introStarted = true
+        val title = findViewById<View>(R.id.title)
+        if (Motion.reduced(this)) {
+            listOf(logo, title, status, detail, scanBtn).forEach { it.alpha = 1f }
+            return
+        }
+        val mark = findViewById<ImageView>(R.id.mark)
+        val logoDelay = if (drawMark) 80L else 260L
+
         logo.alpha = 0f
-        logo.scaleX = 0.8f
-        logo.scaleY = 0.8f
-        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(150)
-            .setDuration(650).setInterpolator(OvershootInterpolator(1.4f)).start()
+        logo.scaleX = 0.86f
+        logo.scaleY = 0.86f
+        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(logoDelay)
+            .setDuration(560).setInterpolator(Motion.ease).start()
 
+        if (drawMark) {
+            try {
+                val avd = androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat.create(this, R.drawable.avd_mark)
+                if (avd != null) {
+                    mark.setImageDrawable(avd)
+                    mark.postDelayed({ avd.start() }, logoDelay + 120)
+                    // Back to the static mark once drawn, so theme changes and reuse stay simple.
+                    mark.postDelayed({ mark.setImageResource(R.drawable.ic_mark) }, logoDelay + 1000)
+                }
+            } catch (_: Exception) { mark.setImageResource(R.drawable.ic_mark) }
+        } else {
+            // The flying splash mark lands on top; this one appears under it as it fades.
+            mark.alpha = 0f
+            mark.animate().alpha(1f).setStartDelay(420).setDuration(200).start()
+        }
+
+        // The scan line grows out from the centre, makes one pass down and back, and rests.
+        val travel = 148f * dp * 0.3f
         scanLine.scaleX = 0f
-        scanLine.animate().scaleX(1f).setStartDelay(550).setDuration(550)
-            .setInterpolator(DecelerateInterpolator()).start()
+        scanLine.translationY = 0f
+        scanLine.animate().scaleX(1f).setStartDelay(logoDelay + 380).setDuration(420)
+            .setInterpolator(Motion.ease).withEndAction {
+                if (sweep != null) return@withEndAction
+                ObjectAnimator.ofFloat(scanLine, View.TRANSLATION_Y, 0f, travel, -travel * 0.35f, 0f).apply {
+                    duration = 900
+                    interpolator = Motion.ease
+                    start()
+                }
+            }.start()
 
-        listOf(findViewById<View>(R.id.title), status, detail, scanBtn).forEachIndexed { i, v ->
+        // Wordmark opens its letter spacing as it fades in.
+        (title as? android.view.ViewGroup)?.getChildAt(0)?.let { word ->
+            if (word is TextView) {
+                val end = word.letterSpacing
+                ValueAnimator.ofFloat(0.4f, end).apply {
+                    startDelay = logoDelay + 300
+                    duration = 700
+                    interpolator = Motion.ease
+                    addUpdateListener { word.letterSpacing = it.animatedValue as Float }
+                    start()
+                }
+            }
+        }
+
+        listOf(title, status, detail, scanBtn).forEachIndexed { i, v ->
             v.alpha = 0f
-            v.translationY = 32f * dp
+            v.translationY = 28f * dp
             v.animate().alpha(1f).translationY(0f)
-                .setStartDelay(400L + i * 120L).setDuration(550)
-                .setInterpolator(DecelerateInterpolator()).start()
+                .setStartDelay(logoDelay + 320L + i * 90L).setDuration(520)
+                .setInterpolator(Motion.ease).start()
+        }
+    }
+
+    /** One accent pass down a freshly read page, then it fades. */
+    private fun sweepPreview() {
+        if (Motion.reduced(this)) return
+        val line = findViewById<View>(R.id.previewSweep)
+        val card = findViewById<View>(R.id.previewCard)
+        card.post {
+            line.animate().cancel()
+            line.translationY = 18f * dp
+            line.alpha = 0f
+            line.animate().alpha(0.9f).setStartDelay(260).setDuration(120).withEndAction {
+                line.animate().translationY(card.height - 20f * dp).setDuration(700)
+                    .setInterpolator(Motion.ease).withEndAction {
+                        line.animate().alpha(0f).setDuration(200).start()
+                    }.start()
+            }.start()
         }
     }
 
@@ -1784,7 +1902,7 @@ class MainActivity : LockedActivity() {
             duration = 750
             repeatMode = ValueAnimator.REVERSE
             repeatCount = ValueAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator()
+            interpolator = Motion.ease
             start()
         }
     }
@@ -1808,19 +1926,7 @@ class MainActivity : LockedActivity() {
         }
     }
 
-    /** A slight press-in on touch, released with a soft spring. */
-    private fun addPressFeedback(v: View) {
-        v.setOnTouchListener { view, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN ->
-                    view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(220)
-                        .setInterpolator(OvershootInterpolator(3f)).start()
-            }
-            false
-        }
-    }
+    private fun addPressFeedback(v: View) = Motion.press(v)
 
     // ---- Save / Share / Copy ----
 
