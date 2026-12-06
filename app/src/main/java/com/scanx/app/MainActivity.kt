@@ -116,6 +116,25 @@ class MainActivity : LockedActivity() {
             }) { toast(R.string.backup_done) }
         }
 
+    /** Open file: PDF, HTML or images, picked through the system file picker (no storage permission). */
+    private val openFileLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) openDocument(uri)
+        }
+
+    /** Export as: the user picks where the file goes; [pendingExport] says what to write there. */
+    private var pendingExport: ((java.io.OutputStream) -> Unit)? = null
+    private val exportLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            val uri = res.data?.data
+            val write = pendingExport
+            pendingExport = null
+            if (res.resultCode != RESULT_OK || uri == null || write == null) return@registerForActivityResult
+            background({
+                contentResolver.openOutputStream(uri, "wt")?.use { write(it) } ?: throw IllegalStateException()
+            }) { toast(R.string.export_saved) }
+        }
+
     private val restoreLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@registerForActivityResult
@@ -270,7 +289,7 @@ class MainActivity : LockedActivity() {
             else -> emptyList()
         }
         intent.action = null // don't import again after rotation or theme change
-        if (uris.isNotEmpty()) buildSearchablePdf(uris)
+        if (uris.size == 1) openDocument(uris[0]) else if (uris.isNotEmpty()) buildSearchablePdf(uris)
     }
 
     override fun onStop() {
@@ -519,7 +538,7 @@ class MainActivity : LockedActivity() {
             R.string.quick_send, R.string.smart_details, R.string.amounts, R.string.find_replace, R.string.redact,
             R.string.manage_pages, R.string.annotate, R.string.filters, R.string.sign, R.string.translate,
             R.string.add_expense, R.string.save_contact, R.string.watermark,
-            R.string.export_word, R.string.table_csv, R.string.export_images, R.string.share_images,
+            R.string.export_as, R.string.export_word, R.string.table_csv, R.string.export_images, R.string.share_images,
             R.string.protect, R.string.move_to_folder, R.string.rename
         )
         val sendTo = Prefs.quickSend(this).second
@@ -537,6 +556,7 @@ class MainActivity : LockedActivity() {
                 R.string.export_images -> saveImages()
                 R.string.share_images -> shareImages()
                 R.string.export_word -> exportWord()
+                R.string.export_as -> chooseExportFormat()
                 R.string.translate -> chooseTranslation()
                 R.string.protect -> askPassword()
                 R.string.rename -> renameCurrent()
@@ -586,6 +606,7 @@ class MainActivity : LockedActivity() {
         R.string.sign to R.drawable.m_sign, R.string.translate to R.drawable.m_translate,
         R.string.add_expense to R.drawable.m_receipt, R.string.save_contact to R.drawable.m_contact,
         R.string.watermark to R.drawable.m_watermark, R.string.export_word to R.drawable.m_doc,
+        R.string.export_as to R.drawable.m_share, R.string.open_file to R.drawable.m_folder,
         R.string.table_csv to R.drawable.m_table, R.string.export_images to R.drawable.m_image,
         R.string.share_images to R.drawable.m_share, R.string.protect to R.drawable.m_lock,
         R.string.move_to_folder to R.drawable.m_folder, R.string.rename to R.drawable.m_rename,
@@ -618,6 +639,7 @@ class MainActivity : LockedActivity() {
         m.add(0, R.string.scan_id_card, 0, R.string.scan_id_card)
         m.add(0, R.string.scan_business_card, 0, R.string.scan_business_card)
         m.add(0, R.string.scan_code, 0, R.string.scan_code)
+        m.add(0, R.string.open_file, 0, R.string.open_file)
         m.add(0, R.string.expenses, 1, R.string.expenses)
         m.add(0, R.string.vocabulary, 1, R.string.vocabulary)
         m.add(0, R.string.trash, 1, R.string.trash)
@@ -653,6 +675,10 @@ class MainActivity : LockedActivity() {
                 R.string.storage -> showStorage()
                 R.string.feedback -> sendFeedback()
                 R.string.tour -> Tour.show(this)
+                R.string.open_file -> try {
+                    Lock.expectingReturn = true
+                    openFileLauncher.launch(DocKind.openable)
+                } catch (_: Exception) { toast(R.string.cant_open) }
                 R.string.backup -> {
                     Lock.expectingReturn = true
                     val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
@@ -1013,6 +1039,110 @@ class MainActivity : LockedActivity() {
         val scan = current ?: return
         val text = currentText
         background({ Exporter.saveDocx(this, text, scan.title) }) { toast(R.string.word_saved) }
+    }
+
+    // ---- Open and export documents ----
+
+    /**
+     * Opens one file. Images (and PDFs without real text) are read with OCR as before; HTML
+     * becomes a scan whose pages are its text laid out on A4. A damaged file only shows a message.
+     */
+    private fun openDocument(uri: Uri) {
+        io.execute {
+            val kind = try { Formats.detect(this, uri) } catch (_: Exception) { null }
+            val text = try {
+                if (kind == null) throw IllegalStateException("Unknown")
+                Formats.readText(this, uri, kind)
+            } catch (e: Exception) {
+                runOnUiThread { if (!isFinishing) toast(R.string.cant_open) }
+                return@execute
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (text == null) buildSearchablePdf(listOf(uri))
+                else importText(text, Formats.displayName(this, uri).substringBeforeLast('.'))
+            }
+        }
+    }
+
+    /** A text document becomes a scan: its text on rendered pages, OCR'd so the PDF stays searchable. */
+    private fun importText(text: String, name: String) {
+        if (text.isBlank()) { toast(R.string.cant_open); return }
+        saveTextNow()
+        stopReading()
+        setBusy(true)
+        setStatus(getString(R.string.opening), name)
+        val started = System.currentTimeMillis()
+        thread {
+            val work = File(cacheDir, "incoming").apply { deleteRecursively(); mkdirs() }
+            try {
+                val pages = Formats.renderPages(text, work)
+                var thumb: Bitmap? = null
+                val read = pages.mapNotNull { jpg ->
+                    val bmp = Ocr.loadBitmap(jpg) ?: return@mapNotNull null
+                    val ocr = try { Ocr.recognize(bmp) } catch (_: Exception) { PageOcr(bmp.width, bmp.height, "", emptyList()) }
+                    if (thumb == null) thumb = scaledCopy(bmp, 900)
+                    bmp.recycle()
+                    jpg to ocr
+                }
+                if (read.isEmpty()) throw IllegalStateException("No pages")
+                val scan = ScanStore.create(this, read, text = text, title = name.ifBlank { null })
+                work.deleteRecursively()
+                val elapsed = System.currentTimeMillis() - started
+                if (elapsed < 1200) Thread.sleep(1200 - elapsed)
+                runOnUiThread {
+                    setBusy(false)
+                    showResult(scan, text, thumb, fresh = true)
+                }
+            } catch (e: Exception) {
+                work.deleteRecursively()
+                runOnUiThread {
+                    setBusy(false)
+                    setStatus(getString(R.string.ready), getString(R.string.ready_detail))
+                    toast(R.string.cant_open)
+                }
+            }
+        }
+    }
+
+    private fun chooseExportFormat() {
+        val scan = current ?: return
+        saveTextNow()
+        val options = listOf(
+            R.string.fmt_pdf to DocKind.PDF,
+            R.string.fmt_html to DocKind.HTML,
+            R.string.fmt_html_images to DocKind.HTML
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.export_as)
+            .setItems(options.map { getString(it.first) }.toTypedArray()) { _, which ->
+                val (label, kind) = options[which]
+                val text = currentText
+                val write: (java.io.OutputStream) -> Unit = when (kind) {
+                    DocKind.PDF -> { out -> scan.pdf.inputStream().use { it.copyTo(out) } }
+                    DocKind.HTML -> { out ->
+                        Formats.writeHtml(text, scan.title, if (label == R.string.fmt_html_images) scan.pages else emptyList(), out)
+                    }
+                    else -> return@setItems
+                }
+                exportTo(kind, scan.title, write)
+            }
+            .show()
+    }
+
+    private fun exportTo(kind: DocKind, title: String, write: (java.io.OutputStream) -> Unit) {
+        pendingExport = write
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(kind.mime)
+            .putExtra(Intent.EXTRA_TITLE, "${Exporter.safeName(title)}.${kind.ext}")
+        try {
+            Lock.expectingReturn = true
+            exportLauncher.launch(i)
+        } catch (_: Exception) {
+            pendingExport = null
+            toast(R.string.error_generic)
+        }
     }
 
     private fun renameCurrent() {

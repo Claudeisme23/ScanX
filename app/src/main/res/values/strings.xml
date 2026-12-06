@@ -326,4 +326,12 @@
         <item quantity="one">%1$d scan</item>
         <item quantity="other">%1$d scans</item>
     </plurals>
+    <string name="open_file">Open file</string>
+    <string name="opening">Opening…</string>
+    <string name="cant_open">Can\'t open this file</string>
+    <string name="export_as">Export as…</string>
+    <string name="export_saved">Exported.</string>
+    <string name="fmt_pdf">PDF</string>
+    <string name="fmt_html">Web page (.html)</string>
+    <string name="fmt_html_images">Web page with page images</string>
 </resources>
