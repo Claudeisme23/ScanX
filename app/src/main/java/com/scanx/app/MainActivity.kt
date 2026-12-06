@@ -32,6 +32,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.mlkit.common.model.DownloadConditions
@@ -139,7 +140,7 @@ class MainActivity : LockedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // The launch screen draws the mark, then glides into the home logo (see handOffFromSplash).
-        val splash = try { androidx.core.splashscreen.SplashScreen.installSplashScreen(this) } catch (_: Exception) { null }
+        val splash = try { installSplashScreen() } catch (_: Exception) { null }
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 

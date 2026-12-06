@@ -77,6 +77,7 @@ class PagesActivity : LockedActivity() {
             scan = s
             items.addAll(s.pages.map { Item(it) })
             adapter.notifyDataSetChanged()
+            grid.scheduleLayoutAnimation()
             updateHeader()
         }
     }
