@@ -13,4 +13,6 @@
     <color name="ink_muted">#6B6B75</color>
     <color name="tag_ink">#4F46E5</color>
     <color name="tag_bg">#F2FFFFFF</color>
+    <color name="diff_add">#16A34A</color>
+    <color name="diff_del">#DC2626</color>
 </resources>
