@@ -16,7 +16,7 @@
         <item name="cornerRadius">30dp</item>
     </style>
 
-    <style name="ScanX.ActionLabel">
+    <style name="ScanX.ActionLabel" parent="">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginTop">8dp</item>
@@ -25,7 +25,7 @@
         <item name="android:maxLines">1</item>
     </style>
 
-    <style name="ScanX.ActionColumn">
+    <style name="ScanX.ActionColumn" parent="">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_weight">1</item>
