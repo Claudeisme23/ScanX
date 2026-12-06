@@ -18,6 +18,7 @@ import java.io.OutputStream
 enum class DocKind(val mime: String, val ext: String) {
     PDF("application/pdf", "pdf"),
     HTML("text/html", "html"),
+    DOCX("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"),
     IMAGE("image/*", "jpg");
 
     companion object {
@@ -47,6 +48,7 @@ object Formats {
         when (ext) {
             "pdf" -> return DocKind.PDF
             "html", "htm", "xhtml" -> return DocKind.HTML
+            "docx" -> return DocKind.DOCX
             "jpg", "jpeg", "png", "webp", "heic", "heif" -> return DocKind.IMAGE
         }
         val head = try {
@@ -56,6 +58,7 @@ object Formats {
         return when {
             start.startsWith("%pdf") -> DocKind.PDF
             start.startsWith("<!doctype html") || start.startsWith("<html") -> DocKind.HTML
+            start.startsWith("pk") -> zipKind(ctx, uri)
             else -> null
         }
     }
@@ -66,6 +69,7 @@ object Formats {
         return input.use { s ->
             when (kind) {
                 DocKind.HTML -> readHtml(String(readCapped(s), Charsets.UTF_8))
+                DocKind.DOCX -> readDocx(s)
                 else -> null
             }
         }
@@ -83,6 +87,77 @@ object Formats {
             out.write(buf, 0, n)
         }
         return out.toByteArray()
+    }
+
+    // ---- Zip containers (docx, xlsx) ----
+
+    /** Office files are zips; tell them apart by the part inside. */
+    private fun zipKind(ctx: Context, uri: Uri): DocKind? = try {
+        ctx.contentResolver.openInputStream(uri)?.use { s ->
+            val names = unzip(s) { false }.keys
+            when {
+                names.any { it == "word/document.xml" } -> DocKind.DOCX
+                else -> null
+            }
+        }
+    } catch (_: Exception) { null }
+
+    /**
+     * Reads the zip's entries, keeping the bytes only of those [want] accepts (others are listed with
+     * empty contents). Each kept entry and the whole archive are size-capped against zip bombs.
+     */
+    fun unzip(s: InputStream, want: (String) -> Boolean): Map<String, ByteArray> {
+        val out = linkedMapOf<String, ByteArray>()
+        var total = 0L
+        java.util.zip.ZipInputStream(s.buffered()).use { zip ->
+            while (true) {
+                val e = zip.nextEntry ?: break
+                if (!e.isDirectory) {
+                    if (want(e.name)) {
+                        val bytes = readCapped(zip, MAX_TEXT_BYTES * 4)
+                        total += bytes.size
+                        if (total > MAX_TEXT_BYTES * 8) throw IllegalStateException("Too large")
+                        out[e.name] = bytes
+                    } else out[e.name] = ByteArray(0)
+                }
+                if (out.size > 5000) throw IllegalStateException("Too many entries")
+            }
+        }
+        return out
+    }
+
+    private fun xmlParser(bytes: ByteArray): org.xmlpull.v1.XmlPullParser =
+        android.util.Xml.newPullParser().apply {
+            setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+            setInput(java.io.ByteArrayInputStream(bytes), "UTF-8")
+        }
+
+    // ---- Word (.docx) ----
+
+    /** The text of word/document.xml: w:t runs, a new line per w:p paragraph. Images and styling are ignored. */
+    fun readDocx(s: InputStream): String {
+        val doc = unzip(s) { it == "word/document.xml" }["word/document.xml"]
+        if (doc == null || doc.isEmpty()) throw IllegalStateException("Not a Word document")
+        val p = xmlParser(doc)
+        val sb = StringBuilder()
+        var inText = false
+        var ev = p.eventType
+        while (ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+            when (ev) {
+                org.xmlpull.v1.XmlPullParser.START_TAG -> when (p.name) {
+                    "w:t" -> inText = true
+                    "w:tab" -> sb.append('\t')
+                    "w:br", "w:cr" -> sb.append('\n')
+                }
+                org.xmlpull.v1.XmlPullParser.END_TAG -> when (p.name) {
+                    "w:t" -> inText = false
+                    "w:p" -> sb.append('\n')
+                }
+                org.xmlpull.v1.XmlPullParser.TEXT -> if (inText) sb.append(p.text)
+            }
+            ev = p.next()
+        }
+        return sb.toString().trimEnd()
     }
 
     // ---- HTML ----

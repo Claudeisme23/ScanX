@@ -334,4 +334,5 @@
     <string name="fmt_pdf">PDF</string>
     <string name="fmt_html">Web page (.html)</string>
     <string name="fmt_html_images">Web page with page images</string>
+    <string name="fmt_docx">Word (.docx)</string>
 </resources>
