@@ -95,7 +95,7 @@ class MainActivity : LockedActivity() {
             if (res.resultCode == RESULT_OK) openScan(id, keepTitle = true)
         }
 
-    private lateinit var lockBtn: Button
+    private lateinit var lockBtn: com.google.android.material.button.MaterialButton
 
     /** Back from the result screen returns home instead of closing the app. */
     private val backToHome = object : OnBackPressedCallback(false) {
