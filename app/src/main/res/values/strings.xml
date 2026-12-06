@@ -301,7 +301,7 @@
     <string name="tour_next">Next</string>
     <string name="tour_skip">Skip</string>
     <string name="tour_done">Get started</string>
-    <string name="feedback_email" translatable="false"></string>
+    <string name="feedback_email" translatable="false">akonoclaude2@gmail.com</string>
     <plurals name="days_left">
         <item quantity="one">%1$d day left</item>
         <item quantity="other">%1$d days left</item>
