@@ -65,14 +65,15 @@ object Detect {
     fun dates(text: String): List<Item> {
         val found = mutableListOf<Item>()
         fun add(r: MatchResult, millis: Long?) {
-            if (millis == null || found.any { r.range.first < it.end && it.start < r.range.last + 1 }) return
-            var t = millis
+            val base: Long = millis ?: return
+            if (found.any { r.range.first < it.end && it.start < r.range.last + 1 }) return
+            var t = base
             var hasTime = false
             TIME_AFTER.find(text.substring(r.range.last + 1, minOf(text.length, r.range.last + 30)))?.let { tm ->
                 val h = tm.groupValues[1].toInt()
                 val min = tm.groupValues[2].toInt()
                 if (h in 0..23 && min in 0..59) {
-                    t = Calendar.getInstance().apply { timeInMillis = millis; set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, min) }.timeInMillis
+                    t = Calendar.getInstance().apply { timeInMillis = base; set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, min) }.timeInMillis
                     hasTime = true
                 }
             }
