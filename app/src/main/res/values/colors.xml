@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#1C1C1E</color>
+    <color name="surface">#2A2A2C</color>
+    <color name="ink">#FFFFFF</color>
+    <color name="ink_muted">#9A9AA0</color>
+</resources>

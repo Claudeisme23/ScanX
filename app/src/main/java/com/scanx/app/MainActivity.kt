@@ -1,5 +1,7 @@
 package com.scanx.app
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -14,6 +16,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.MotionEvent
+import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -43,6 +50,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var saveBtn: Button
     private lateinit var shareBtn: Button
     private lateinit var copyBtn: Button
+    private lateinit var logo: View
+    private lateinit var scanLine: View
+    private lateinit var actions: View
+    private var sweep: ObjectAnimator? = null
 
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
@@ -62,6 +73,12 @@ class MainActivity : AppCompatActivity() {
         saveBtn = findViewById(R.id.saveBtn)
         shareBtn = findViewById(R.id.shareBtn)
         copyBtn = findViewById(R.id.copyBtn)
+        logo = findViewById(R.id.logo)
+        scanLine = findViewById(R.id.scanLine)
+        actions = findViewById(R.id.actions)
+
+        listOf(scanBtn, saveBtn, shareBtn, copyBtn).forEach { addPressFeedback(it) }
+        if (savedInstanceState == null) playIntro()
 
         scanBtn.setOnClickListener { startScan() }
         saveBtn.setOnClickListener { savePdf() }
@@ -70,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        sweep?.cancel()
         recognizer.close()
         super.onDestroy()
     }
@@ -99,7 +117,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun buildSearchablePdf(pages: List<Uri>) {
         setBusy(true)
-        status.text = getString(R.string.reading_text, pages.size)
+        setStatus(getString(R.string.reading_text, pages.size))
         thread {
             try {
                 val doc = PdfDocument()
@@ -150,19 +168,22 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     pdfFile = file
                     pageText = allText.toString()
-                    status.text = if (pageText.isNotBlank())
-                        getString(R.string.scan_done, pages.size)
-                    else
-                        getString(R.string.scan_done_no_text, pages.size)
+                    setStatus(
+                        if (pageText.isNotBlank()) getString(R.string.scan_done, pages.size)
+                        else getString(R.string.scan_done_no_text, pages.size)
+                    )
                     setBusy(false)
                     saveBtn.isEnabled = true
                     shareBtn.isEnabled = true
                     copyBtn.isEnabled = pageText.isNotBlank()
+                    scanBtn.setText(R.string.scan_again)
+                    pulseLogo()
+                    revealActions()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     setBusy(false)
-                    status.setText(R.string.ready)
+                    setStatus(getString(R.string.ready))
                     Toast.makeText(this, R.string.error, Toast.LENGTH_LONG).show()
                 }
             }
@@ -181,10 +202,104 @@ class MainActivity : AppCompatActivity() {
 
     private fun setBusy(busy: Boolean) {
         scanBtn.isEnabled = !busy
+        scanBtn.animate().alpha(if (busy) 0.4f else 1f).setDuration(200).start()
         if (busy) {
             saveBtn.isEnabled = false
             shareBtn.isEnabled = false
             copyBtn.isEnabled = false
+            actions.animate().alpha(0.4f).setDuration(200).start()
+            startSweep()
+        } else {
+            stopSweep()
+        }
+    }
+
+    // ---- Motion: short, quiet, and always ending at rest. ----
+
+    /** Logo settles in, then the title, status and button rise into place one after another. */
+    private fun playIntro() {
+        logo.alpha = 0f
+        logo.scaleX = 0.85f
+        logo.scaleY = 0.85f
+        logo.animate().alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(520).setInterpolator(OvershootInterpolator(1.2f)).start()
+
+        scanLine.scaleX = 0f
+        scanLine.animate().scaleX(1f).setStartDelay(260).setDuration(420)
+            .setInterpolator(DecelerateInterpolator()).start()
+
+        val title = findViewById<View>(R.id.title)
+        listOf(title, status, scanBtn).forEachIndexed { i, v ->
+            v.alpha = 0f
+            v.translationY = 24f * resources.displayMetrics.density
+            v.animate().alpha(1f).translationY(0f)
+                .setStartDelay(180L + i * 90L).setDuration(420)
+                .setInterpolator(DecelerateInterpolator()).start()
+        }
+    }
+
+    /** The logo's scan line sweeps top to bottom while pages are being read. */
+    private fun startSweep() {
+        val travel = logo.height * 0.36f
+        scanLine.animate().cancel()
+        sweep?.cancel()
+        sweep = ObjectAnimator.ofFloat(scanLine, View.TRANSLATION_Y, -travel, travel).apply {
+            duration = 900
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+            start()
+        }
+    }
+
+    /** Line glides back to the centre, where it sits in the icon. */
+    private fun stopSweep() {
+        sweep?.cancel()
+        sweep = null
+        scanLine.animate().translationY(0f).setDuration(300)
+            .setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun pulseLogo() {
+        logo.animate().scaleX(1.06f).scaleY(1.06f).setDuration(140).withEndAction {
+            logo.animate().scaleX(1f).scaleY(1f).setDuration(260)
+                .setInterpolator(OvershootInterpolator(2f)).start()
+        }.start()
+    }
+
+    /** Save / Share / Copy slide up the first time, and simply brighten after later scans. */
+    private fun revealActions() {
+        if (actions.visibility != View.VISIBLE) {
+            actions.visibility = View.VISIBLE
+            actions.alpha = 0f
+            actions.translationY = 20f * resources.displayMetrics.density
+            actions.animate().alpha(1f).translationY(0f).setDuration(380)
+                .setInterpolator(DecelerateInterpolator()).start()
+        } else {
+            actions.animate().alpha(1f).setDuration(200).start()
+        }
+    }
+
+    /** Crossfades the status line instead of swapping text abruptly. */
+    private fun setStatus(text: String) {
+        if (status.text.toString() == text) return
+        status.animate().alpha(0f).setDuration(120).withEndAction {
+            status.text = text
+            status.animate().alpha(1f).setDuration(200).start()
+        }.start()
+    }
+
+    /** A slight press-in on touch, released with a soft spring. */
+    private fun addPressFeedback(v: View) {
+        v.setOnTouchListener { view, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN ->
+                    view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(220)
+                        .setInterpolator(OvershootInterpolator(3f)).start()
+            }
+            false
         }
     }
 
