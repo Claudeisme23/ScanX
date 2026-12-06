@@ -23,6 +23,7 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.ImageView
+import androidx.activity.OnBackPressedCallback
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
@@ -46,57 +47,81 @@ class MainActivity : AppCompatActivity() {
 
     private var pdfFile: File? = null
     private var pageText: String = ""
-    private lateinit var status: TextView
-    private lateinit var scanBtn: Button
-    private lateinit var saveBtn: Button
-    private lateinit var shareBtn: Button
-    private lateinit var copyBtn: Button
+
+    // Home
+    private lateinit var home: View
     private lateinit var logo: View
     private lateinit var scanLine: View
-    private lateinit var actions: View
+    private lateinit var status: TextView
     private lateinit var detail: TextView
-    private lateinit var previewCard: View
+    private lateinit var scanBtn: Button
+
+    // Result
+    private lateinit var result: View
     private lateinit var preview: ImageView
-    private lateinit var pageBadge: TextView
+    private lateinit var pageTag: TextView
+    private lateinit var recognized: TextView
+    private lateinit var copyTextBtn: Button
+    private lateinit var copyBtn: Button
+
     private var sweep: ObjectAnimator? = null
+    private val dp get() = resources.displayMetrics.density
 
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
     private val scanLauncher =
-        registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-            if (result.resultCode != RESULT_OK) return@registerForActivityResult
-            val scan = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+        registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+            if (res.resultCode != RESULT_OK) return@registerForActivityResult
+            val scan = GmsDocumentScanningResult.fromActivityResultIntent(res.data)
             val pages = scan?.pages?.map { it.imageUri }.orEmpty()
             if (pages.isNotEmpty()) buildSearchablePdf(pages)
         }
 
+    /** Back from the result screen returns home instead of closing the app. */
+    private val backToHome = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = showHome()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        status = findViewById(R.id.status)
-        scanBtn = findViewById(R.id.scanBtn)
-        saveBtn = findViewById(R.id.saveBtn)
-        shareBtn = findViewById(R.id.shareBtn)
-        copyBtn = findViewById(R.id.copyBtn)
+
+        home = findViewById(R.id.home)
         logo = findViewById(R.id.logo)
         scanLine = findViewById(R.id.scanLine)
-        actions = findViewById(R.id.actions)
+        status = findViewById(R.id.status)
         detail = findViewById(R.id.detail)
-        previewCard = findViewById(R.id.previewCard)
-        preview = findViewById(R.id.preview)
-        pageBadge = findViewById(R.id.pageBadge)
+        scanBtn = findViewById(R.id.scanBtn)
 
-        listOf(scanBtn, saveBtn, shareBtn, copyBtn).forEach { addPressFeedback(it) }
+        result = findViewById(R.id.result)
+        preview = findViewById(R.id.preview)
+        pageTag = findViewById(R.id.pageTag)
+        recognized = findViewById(R.id.recognized)
+        copyTextBtn = findViewById(R.id.copyTextBtn)
+        copyBtn = findViewById(R.id.copyBtn)
+        val saveBtn = findViewById<Button>(R.id.saveBtn)
+        val shareBtn = findViewById<Button>(R.id.shareBtn)
+        val scanAgainBtn = findViewById<Button>(R.id.scanAgainBtn)
+        val backBtn = findViewById<Button>(R.id.backBtn)
+
+        onBackPressedDispatcher.addCallback(this, backToHome)
+
+        listOf(scanBtn, saveBtn, shareBtn, copyBtn, copyTextBtn, scanAgainBtn, backBtn)
+            .forEach { addPressFeedback(it) }
+
+        scanBtn.setOnClickListener { startScan() }
+        scanAgainBtn.setOnClickListener { startScan() }
+        backBtn.setOnClickListener { showHome() }
+        saveBtn.setOnClickListener { savePdf() }
+        shareBtn.setOnClickListener { sharePdf() }
+        copyTextBtn.setOnClickListener { copyText() }
+        copyBtn.setOnClickListener { copyPdf() }
+
         // Start the intro once the first frame is laid out, so it isn't lost behind the launch screen.
         if (savedInstanceState == null) {
             listOf(logo, findViewById(R.id.title), status, detail, scanBtn).forEach { it.alpha = 0f }
             logo.post { playIntro() }
         }
-
-        scanBtn.setOnClickListener { startScan() }
-        saveBtn.setOnClickListener { savePdf() }
-        shareBtn.setOnClickListener { sharePdf() }
-        copyBtn.setOnClickListener { copyText() }
     }
 
     override fun onDestroy() {
@@ -130,8 +155,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun buildSearchablePdf(pages: List<Uri>) {
         setBusy(true)
-        showLogo()
-        setStatus(getString(R.string.reading), resources.getQuantityString(R.plurals.pages_reading, pages.size, pages.size))
+        setStatus(getString(R.string.reading), resources.getQuantityString(R.plurals.pages, pages.size, pages.size))
         val started = System.currentTimeMillis()
         thread {
             try {
@@ -192,17 +216,8 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     pdfFile = file
                     pageText = allText.toString()
-                    setStatus(
-                        resources.getQuantityString(R.plurals.pages_ready, pages.size, pages.size),
-                        getString(if (pageText.isNotBlank()) R.string.text_found else R.string.no_text)
-                    )
                     setBusy(false)
-                    saveBtn.isEnabled = true
-                    shareBtn.isEnabled = true
-                    copyBtn.isEnabled = pageText.isNotBlank()
-                    scanBtn.setText(R.string.scan_again)
-                    thumb?.let { showPreview(it, pages.size) } ?: pulseLogo()
-                    revealActions()
+                    showResult(thumb, pages.size)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -225,17 +240,60 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setBusy(busy: Boolean) {
+        // Reading happens on the home screen, where the logo's scan line can sweep.
+        if (busy && result.visibility == View.VISIBLE) {
+            result.visibility = View.GONE
+            home.visibility = View.VISIBLE
+            home.alpha = 1f
+            backToHome.isEnabled = false
+        }
         scanBtn.isEnabled = !busy
         scanBtn.animate().alpha(if (busy) 0.4f else 1f).setDuration(200).start()
-        if (busy) {
-            saveBtn.isEnabled = false
-            shareBtn.isEnabled = false
-            copyBtn.isEnabled = false
-            actions.animate().alpha(0.4f).setDuration(200).start()
-            startSweep()
-        } else {
-            stopSweep()
-        }
+        if (busy) startSweep() else stopSweep()
+    }
+
+    // ---- Screens ----
+
+    private fun showResult(thumb: Bitmap?, pageCount: Int) {
+        preview.setImageBitmap(thumb)
+        val hasText = pageText.isNotBlank()
+        pageTag.text = getString(
+            R.string.page_tag,
+            resources.getQuantityString(R.plurals.pages, pageCount, pageCount),
+            getString(if (hasText) R.string.text_found else R.string.no_text)
+        )
+        recognized.text = if (hasText) pageText else getString(R.string.no_text_found)
+        recognized.alpha = if (hasText) 1f else 0.6f
+        copyTextBtn.isEnabled = hasText
+        copyBtn.isEnabled = true
+
+        home.animate().alpha(0f).setDuration(180).withEndAction {
+            home.visibility = View.GONE
+            result.visibility = View.VISIBLE
+            backToHome.isEnabled = true
+            // Header, preview, text box, tiles and button rise in one after another.
+            val parts = listOf(R.id.resultHeader, R.id.previewCard, R.id.textCard, R.id.tiles, R.id.scanAgainBtn)
+                .map { findViewById<View>(it) }
+            parts.forEachIndexed { i, v ->
+                v.alpha = 0f
+                v.translationY = 24f * dp
+                v.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(i * 70L).setDuration(380)
+                    .setInterpolator(DecelerateInterpolator()).start()
+            }
+        }.start()
+    }
+
+    private fun showHome() {
+        backToHome.isEnabled = false
+        setStatus(getString(R.string.ready), getString(R.string.ready_detail))
+        result.animate().alpha(0f).setDuration(160).withEndAction {
+            result.visibility = View.GONE
+            result.alpha = 1f
+            home.visibility = View.VISIBLE
+            home.alpha = 0f
+            home.animate().alpha(1f).setDuration(260).start()
+        }.start()
     }
 
     // ---- Motion: short, quiet, and always ending at rest. ----
@@ -252,10 +310,9 @@ class MainActivity : AppCompatActivity() {
         scanLine.animate().scaleX(1f).setStartDelay(550).setDuration(550)
             .setInterpolator(DecelerateInterpolator()).start()
 
-        val title = findViewById<View>(R.id.title)
-        listOf(title, status, detail, scanBtn).forEachIndexed { i, v ->
+        listOf(findViewById<View>(R.id.title), status, detail, scanBtn).forEachIndexed { i, v ->
             v.alpha = 0f
-            v.translationY = 32f * resources.displayMetrics.density
+            v.translationY = 32f * dp
             v.animate().alpha(1f).translationY(0f)
                 .setStartDelay(400L + i * 120L).setDuration(550)
                 .setInterpolator(DecelerateInterpolator()).start()
@@ -284,26 +341,6 @@ class MainActivity : AppCompatActivity() {
             .setInterpolator(DecelerateInterpolator()).start()
     }
 
-    private fun pulseLogo() {
-        logo.animate().scaleX(1.06f).scaleY(1.06f).setDuration(140).withEndAction {
-            logo.animate().scaleX(1f).scaleY(1f).setDuration(260)
-                .setInterpolator(OvershootInterpolator(2f)).start()
-        }.start()
-    }
-
-    /** Save / Share / Copy slide up the first time, and simply brighten after later scans. */
-    private fun revealActions() {
-        if (actions.visibility != View.VISIBLE) {
-            actions.visibility = View.VISIBLE
-            actions.alpha = 0f
-            actions.translationY = 20f * resources.displayMetrics.density
-            actions.animate().alpha(1f).translationY(0f).setDuration(380)
-                .setInterpolator(DecelerateInterpolator()).start()
-        } else {
-            actions.animate().alpha(1f).setDuration(200).start()
-        }
-    }
-
     /** Crossfades the headline and detail lines instead of swapping text abruptly. */
     private fun setStatus(headline: String, sub: String) {
         listOf(status to headline, detail to sub).forEach { (view, text) ->
@@ -313,31 +350,6 @@ class MainActivity : AppCompatActivity() {
                 view.animate().alpha(1f).setDuration(200).start()
             }.start()
         }
-    }
-
-    /** Swap the logo for the first scanned page, with a gentle scale-in. */
-    private fun showPreview(thumb: Bitmap, pageCount: Int) {
-        preview.setImageBitmap(thumb)
-        pageBadge.text = resources.getQuantityString(R.plurals.pages_reading, pageCount, pageCount)
-        logo.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(220).withEndAction {
-            logo.visibility = View.INVISIBLE
-        }.start()
-        previewCard.visibility = View.VISIBLE
-        previewCard.alpha = 0f
-        previewCard.scaleX = 0.94f
-        previewCard.scaleY = 0.94f
-        previewCard.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(160)
-            .setDuration(420).setInterpolator(DecelerateInterpolator()).start()
-    }
-
-    /** Bring the logo back (for a new scan) so its scan line can sweep while reading. */
-    private fun showLogo() {
-        if (logo.visibility == View.VISIBLE && logo.alpha == 1f) return
-        previewCard.animate().alpha(0f).setDuration(180).withEndAction {
-            previewCard.visibility = View.GONE
-        }.start()
-        logo.visibility = View.VISIBLE
-        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).start()
     }
 
     /** A slight press-in on touch, released with a soft spring. */
@@ -353,6 +365,8 @@ class MainActivity : AppCompatActivity() {
             false
         }
     }
+
+    // ---- Actions ----
 
     private fun savePdf() {
         val src = pdfFile ?: return
@@ -389,5 +403,14 @@ class MainActivity : AppCompatActivity() {
         val clipboard = getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("ScanX text", pageText))
         Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
+    }
+
+    /** Copies the PDF itself, so it can be pasted into apps that accept files. */
+    private fun copyPdf() {
+        val file = pdfFile ?: return
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newUri(contentResolver, "ScanX PDF", uri))
+        Toast.makeText(this, R.string.pdf_copied, Toast.LENGTH_SHORT).show()
     }
 }

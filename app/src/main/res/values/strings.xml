@@ -2,23 +2,26 @@
     <string name="app_name">ScanX</string>
     <string name="scan">Scan document</string>
     <string name="scan_again">Scan again</string>
+    <string name="scan_complete">Scan complete</string>
+    <string name="back">Back</string>
     <string name="save">Save</string>
     <string name="share">Share</string>
+    <string name="copy">Copy</string>
     <string name="copy_text">Copy text</string>
+    <string name="recognized_text">Recognized text</string>
+    <string name="no_text_found">No text was found on this scan.</string>
     <string name="preview_desc">First page of your scan</string>
     <string name="ready">Ready to scan</string>
     <string name="ready_detail">Pages become searchable PDFs</string>
     <string name="reading">Reading text…</string>
-    <string name="text_found">Text is searchable</string>
+    <string name="page_tag">%1$s · %2$s</string>
+    <string name="text_found">Text searchable</string>
     <string name="no_text">No text found</string>
     <string name="saved">Saved to Downloads.</string>
     <string name="copied">Text copied.</string>
+    <string name="pdf_copied">PDF copied. Paste it into a chat or email.</string>
     <string name="error">Something went wrong. Make sure Google Play services is up to date.</string>
-    <plurals name="pages_ready">
-        <item quantity="one">%1$d page ready</item>
-        <item quantity="other">%1$d pages ready</item>
-    </plurals>
-    <plurals name="pages_reading">
+    <plurals name="pages">
         <item quantity="one">%1$d page</item>
         <item quantity="other">%1$d pages</item>
     </plurals>

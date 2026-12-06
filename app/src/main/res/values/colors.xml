@@ -2,6 +2,11 @@
 <resources>
     <color name="bg">#1C1C1E</color>
     <color name="surface">#2A2A2C</color>
+    <color name="card">#232326</color>
+    <color name="card_stroke">#2E2E33</color>
+    <color name="tile">#2A2A2E</color>
     <color name="ink">#FFFFFF</color>
+    <color name="ink_soft">#E6E6EA</color>
     <color name="ink_muted">#9A9AA0</color>
+    <color name="tag_ink">#C7D2FE</color>
 </resources>

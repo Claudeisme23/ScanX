@@ -1,35 +1,50 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Round icon button for Save / Share / Copy; the label sits underneath so it never truncates. -->
-    <style name="ScanX.Action" parent="Widget.Material3.Button.IconButton.Filled.Tonal">
-        <item name="android:layout_width">60dp</item>
-        <item name="android:layout_height">60dp</item>
+    <!-- Equal-width tile: icon above its label, so the label never gets cut off. -->
+    <style name="ScanX.Tile" parent="Widget.Material3.Button.TonalButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">68dp</item>
+        <item name="android:layout_weight">1</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
-        <item name="android:insetLeft">0dp</item>
-        <item name="android:insetRight">0dp</item>
-        <item name="backgroundTint">@color/surface</item>
-        <item name="iconTint">@color/ink</item>
-        <item name="iconSize">24dp</item>
-        <item name="iconGravity">textStart</item>
-        <item name="iconPadding">0dp</item>
-        <item name="cornerRadius">30dp</item>
-    </style>
-
-    <style name="ScanX.ActionLabel" parent="">
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">8dp</item>
-        <item name="android:textColor">@color/ink_muted</item>
-        <item name="android:textSize">13sp</item>
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:textSize">14sp</item>
         <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="backgroundTint">@color/tile</item>
+        <item name="iconTint">@color/ink</item>
+        <item name="iconSize">22dp</item>
+        <item name="iconGravity">top</item>
+        <item name="iconPadding">4dp</item>
+        <item name="cornerRadius">18dp</item>
     </style>
 
-    <style name="ScanX.ActionColumn" parent="">
-        <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_weight">1</item>
-        <item name="android:gravity">center_horizontal</item>
-        <item name="android:orientation">vertical</item>
+    <style name="ScanX.Pill" parent="Widget.Material3.Button.TonalButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:minHeight">36dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="backgroundTint">@color/tile</item>
+        <item name="cornerRadius">12dp</item>
+    </style>
+
+    <style name="ScanX.Primary" parent="Widget.Material3.Button">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">56dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">@color/bg</item>
+        <item name="backgroundTint">@color/ink</item>
+        <item name="cornerRadius">18dp</item>
     </style>
 </resources>
