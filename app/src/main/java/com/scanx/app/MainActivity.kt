@@ -1099,9 +1099,10 @@ class MainActivity : LockedActivity() {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeFile(jpg.path, bounds)
                     if (thumb == null) thumb = Ocr.loadBitmap(jpg, 900)
-                    jpg to PageOcr(bounds.outWidth, bounds.outHeight, texts.getOrNull(i).orEmpty(), emptyList())
+                    jpg to (texts.getOrNull(i)?.toOcr(bounds.outWidth, bounds.outHeight)
+                        ?: PageOcr(bounds.outWidth, bounds.outHeight, "", emptyList()))
                 }
-                val text = texts.joinToString("\n\n").trim()
+                val text = texts.joinToString("\n\n") { it.text }.trim()
                 val scan = ScanStore.create(this, read, text = text, title = name.ifBlank { null })
                 raw.copyTo(scan.pdf, overwrite = true) // the original already has selectable text
                 work.deleteRecursively()

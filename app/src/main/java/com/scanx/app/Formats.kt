@@ -94,20 +94,51 @@ object Formats {
 
     // ---- PDF text ----
 
+    /** A page's real text, and its lines with boxes in PDF points from the top-left of the page. */
+    class PdfPageText(val text: String, val w: Float, val h: Float, val lines: List<OcrLine>) {
+        /** As OCR for a page image [imgW] x [imgH], so rebuilt PDFs keep a selectable text layer. */
+        fun toOcr(imgW: Int, imgH: Int): PageOcr {
+            val sx = if (w > 0f) imgW / w else 1f
+            val sy = if (h > 0f) imgH / h else 1f
+            return PageOcr(imgW, imgH, text, lines.map {
+                OcrLine(it.text, (it.l * sx).toInt(), (it.t * sy).toInt(), (it.r * sx).toInt(), (it.b * sy).toInt())
+            })
+        }
+    }
+
+    /** Collects each written line of a page with the box around its glyphs. */
+    private class LineStripper : com.tom_roush.pdfbox.text.PDFTextStripper() {
+        val lines = mutableListOf<OcrLine>()
+        override fun writeString(text: String, positions: MutableList<com.tom_roush.pdfbox.text.TextPosition>) {
+            super.writeString(text, positions)
+            if (text.isBlank() || positions.isEmpty()) return
+            var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = 0f; var b = 0f
+            for (p in positions) {
+                val h = p.heightDir.takeIf { it > 0f } ?: p.fontSizeInPt
+                l = minOf(l, p.xDirAdj); r = maxOf(r, p.xDirAdj + p.widthDirAdj)
+                t = minOf(t, p.yDirAdj - h); b = maxOf(b, p.yDirAdj + h * 0.2f)
+            }
+            if (r > l && b > t) lines.add(OcrLine(text.trim(), l.toInt(), t.toInt(), r.toInt().coerceAtLeast(l.toInt() + 1), b.toInt().coerceAtLeast(t.toInt() + 1)))
+        }
+    }
+
     /**
      * The real text of each page, when the PDF has some (made by a word processor, or already
      * searchable). Null when it is image-only, locked or damaged, so the caller falls back to OCR.
      */
-    fun pdfPageTexts(ctx: Context, pdf: File): List<String>? = try {
+    fun pdfPageTexts(ctx: Context, pdf: File): List<PdfPageText>? = try {
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx.applicationContext)
         com.tom_roush.pdfbox.pdmodel.PDDocument.load(pdf).use { doc ->
-            val stripper = com.tom_roush.pdfbox.text.PDFTextStripper().apply { sortByPosition = true }
             val pages = (1..doc.numberOfPages).map { n ->
-                stripper.startPage = n
-                stripper.endPage = n
-                stripper.getText(doc).lines().joinToString("\n") { it.trimEnd() }.trim()
+                val stripper = LineStripper().apply { sortByPosition = true; startPage = n; endPage = n }
+                val text = stripper.getText(doc).lines().joinToString("\n") { it.trimEnd() }.trim()
+                val box = doc.getPage(n - 1).cropBox
+                val rotated = (doc.getPage(n - 1).rotation % 180) != 0
+                val w = if (rotated) box.height else box.width
+                val h = if (rotated) box.width else box.height
+                PdfPageText(text, w, h, stripper.lines)
             }
-            val chars = pages.sumOf { p -> p.count { it.isLetterOrDigit() } }
+            val chars = pages.sumOf { p -> p.text.count { it.isLetterOrDigit() } }
             // A few stray characters per page (page numbers, a stamp) still means "scanned".
             if (pages.isEmpty() || chars < 20 || chars < pages.size * 10) null else pages
         }
