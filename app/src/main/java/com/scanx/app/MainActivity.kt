@@ -22,6 +22,7 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
@@ -53,6 +54,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var logo: View
     private lateinit var scanLine: View
     private lateinit var actions: View
+    private lateinit var detail: TextView
+    private lateinit var previewCard: View
+    private lateinit var preview: ImageView
+    private lateinit var pageBadge: TextView
     private var sweep: ObjectAnimator? = null
 
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
@@ -76,11 +81,15 @@ class MainActivity : AppCompatActivity() {
         logo = findViewById(R.id.logo)
         scanLine = findViewById(R.id.scanLine)
         actions = findViewById(R.id.actions)
+        detail = findViewById(R.id.detail)
+        previewCard = findViewById(R.id.previewCard)
+        preview = findViewById(R.id.preview)
+        pageBadge = findViewById(R.id.pageBadge)
 
         listOf(scanBtn, saveBtn, shareBtn, copyBtn).forEach { addPressFeedback(it) }
         // Start the intro once the first frame is laid out, so it isn't lost behind the launch screen.
         if (savedInstanceState == null) {
-            listOf(logo, findViewById(R.id.title), status, scanBtn).forEach { it.alpha = 0f }
+            listOf(logo, findViewById(R.id.title), status, detail, scanBtn).forEach { it.alpha = 0f }
             logo.post { playIntro() }
         }
 
@@ -121,12 +130,14 @@ class MainActivity : AppCompatActivity() {
      */
     private fun buildSearchablePdf(pages: List<Uri>) {
         setBusy(true)
-        setStatus(getString(R.string.reading_text, pages.size))
+        showLogo()
+        setStatus(getString(R.string.reading), resources.getQuantityString(R.plurals.pages_reading, pages.size, pages.size))
         val started = System.currentTimeMillis()
         thread {
             try {
                 val doc = PdfDocument()
                 val allText = StringBuilder()
+                var thumb: Bitmap? = null
                 pages.forEachIndexed { index, uri ->
                     val bitmap = loadBitmap(uri) ?: return@forEachIndexed
                     val text = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
@@ -157,6 +168,10 @@ class MainActivity : AppCompatActivity() {
                     canvas.drawBitmap(bitmap, 0f, 0f, null)
                     canvas.restore()
                     doc.finishPage(page)
+                    if (thumb == null) {
+                        val w = minOf(900, bitmap.width)
+                        thumb = Bitmap.createScaledBitmap(bitmap, w, bitmap.height * w / bitmap.width, true)
+                    }
                     bitmap.recycle()
 
                     if (text.text.isNotBlank()) {
@@ -178,21 +193,21 @@ class MainActivity : AppCompatActivity() {
                     pdfFile = file
                     pageText = allText.toString()
                     setStatus(
-                        if (pageText.isNotBlank()) getString(R.string.scan_done, pages.size)
-                        else getString(R.string.scan_done_no_text, pages.size)
+                        resources.getQuantityString(R.plurals.pages_ready, pages.size, pages.size),
+                        getString(if (pageText.isNotBlank()) R.string.text_found else R.string.no_text)
                     )
                     setBusy(false)
                     saveBtn.isEnabled = true
                     shareBtn.isEnabled = true
                     copyBtn.isEnabled = pageText.isNotBlank()
                     scanBtn.setText(R.string.scan_again)
-                    pulseLogo()
+                    thumb?.let { showPreview(it, pages.size) } ?: pulseLogo()
                     revealActions()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     setBusy(false)
-                    setStatus(getString(R.string.ready))
+                    setStatus(getString(R.string.ready), getString(R.string.ready_detail))
                     Toast.makeText(this, R.string.error, Toast.LENGTH_LONG).show()
                 }
             }
@@ -238,7 +253,7 @@ class MainActivity : AppCompatActivity() {
             .setInterpolator(DecelerateInterpolator()).start()
 
         val title = findViewById<View>(R.id.title)
-        listOf(title, status, scanBtn).forEachIndexed { i, v ->
+        listOf(title, status, detail, scanBtn).forEachIndexed { i, v ->
             v.alpha = 0f
             v.translationY = 32f * resources.displayMetrics.density
             v.animate().alpha(1f).translationY(0f)
@@ -289,13 +304,40 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Crossfades the status line instead of swapping text abruptly. */
-    private fun setStatus(text: String) {
-        if (status.text.toString() == text) return
-        status.animate().alpha(0f).setDuration(120).withEndAction {
-            status.text = text
-            status.animate().alpha(1f).setDuration(200).start()
+    /** Crossfades the headline and detail lines instead of swapping text abruptly. */
+    private fun setStatus(headline: String, sub: String) {
+        listOf(status to headline, detail to sub).forEach { (view, text) ->
+            if (view.text.toString() == text) return@forEach
+            view.animate().alpha(0f).setDuration(120).withEndAction {
+                view.text = text
+                view.animate().alpha(1f).setDuration(200).start()
+            }.start()
+        }
+    }
+
+    /** Swap the logo for the first scanned page, with a gentle scale-in. */
+    private fun showPreview(thumb: Bitmap, pageCount: Int) {
+        preview.setImageBitmap(thumb)
+        pageBadge.text = resources.getQuantityString(R.plurals.pages_reading, pageCount, pageCount)
+        logo.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(220).withEndAction {
+            logo.visibility = View.INVISIBLE
         }.start()
+        previewCard.visibility = View.VISIBLE
+        previewCard.alpha = 0f
+        previewCard.scaleX = 0.94f
+        previewCard.scaleY = 0.94f
+        previewCard.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(160)
+            .setDuration(420).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    /** Bring the logo back (for a new scan) so its scan line can sweep while reading. */
+    private fun showLogo() {
+        if (logo.visibility == View.VISIBLE && logo.alpha == 1f) return
+        previewCard.animate().alpha(0f).setDuration(180).withEndAction {
+            previewCard.visibility = View.GONE
+        }.start()
+        logo.visibility = View.VISIBLE
+        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).start()
     }
 
     /** A slight press-in on touch, released with a soft spring. */
