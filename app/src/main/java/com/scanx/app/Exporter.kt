@@ -159,6 +159,17 @@ object Exporter {
 
     // ---- Password ----
 
+    /** An AES-256 encrypted copy of [pdf] written to [out]; the original is left untouched. */
+    fun writeProtected(ctx: Context, pdf: File, password: String, out: OutputStream) {
+        PDFBoxResourceLoader.init(ctx.applicationContext)
+        PDDocument.load(pdf).use { doc ->
+            val policy = StandardProtectionPolicy(password, password, AccessPermission())
+            policy.encryptionKeyLength = 256
+            doc.protect(policy)
+            doc.save(out)
+        }
+    }
+
     /** Writes an AES-256 encrypted copy to Downloads; the original file is left untouched. */
     fun saveProtectedPdf(ctx: Context, pdf: File, title: String, password: String) {
         PDFBoxResourceLoader.init(ctx.applicationContext)

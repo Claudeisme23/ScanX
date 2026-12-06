@@ -14,4 +14,9 @@
     <color name="tag_bg">#F216161A</color>
     <color name="diff_add">#4ADE80</color>
     <color name="diff_del">#F87171</color>
+    <color name="segment_on">#3A3A42</color>
+    <color name="translation_bg">#1C1C30</color>
+    <color name="scrim">#99000000</color>
+    <color name="segment_bg">#212126</color>
+    <color name="page_white">#F7F7F5</color>
 </resources>

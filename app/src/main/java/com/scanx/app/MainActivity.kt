@@ -75,6 +75,23 @@ class MainActivity : LockedActivity() {
     private lateinit var pageTag: TextView
     private lateinit var recognized: EditText
     private lateinit var copyTextBtn: Button
+    private lateinit var busy: View
+    private lateinit var homeContent: android.view.ViewGroup
+    private lateinit var scanList: androidx.recyclerview.widget.RecyclerView
+    private lateinit var chips: com.google.android.material.chip.ChipGroup
+    private lateinit var homeEmpty: TextView
+    private lateinit var pagePane: View
+    private lateinit var textPane: View
+    private lateinit var pageTab: com.google.android.material.button.MaterialButton
+    private lateinit var textTab: com.google.android.material.button.MaterialButton
+    private lateinit var translationCard: View
+    private lateinit var translationLabel: TextView
+    private lateinit var translationText: TextView
+    private lateinit var dateChip: com.google.android.material.button.MaterialButton
+    private var isBusy = false
+    private var pageIndex = 0
+    private var textMode = false
+    private var dateItem: Detect.Item? = null
 
     private var sweep: ObjectAnimator? = null
     private val dp get() = resources.displayMetrics.density
@@ -93,6 +110,7 @@ class MainActivity : LockedActivity() {
     private val historyLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             val openId = res.data?.getStringExtra(HistoryActivity.EXTRA_OPEN_ID)
+            refreshHome()
             if (openId != null) openScan(openId) else refreshCurrent()
         }
 
@@ -176,30 +194,63 @@ class MainActivity : LockedActivity() {
         pageTag = findViewById(R.id.pageTag)
         recognized = findViewById(R.id.recognized)
         copyTextBtn = findViewById(R.id.copyTextBtn)
-        val copyBtn = findViewById<Button>(R.id.copyBtn)
-        val saveBtn = findViewById<Button>(R.id.saveBtn)
-        val shareBtn = findViewById<Button>(R.id.shareBtn)
-        val scanAgainBtn = findViewById<Button>(R.id.scanAgainBtn)
+        busy = findViewById(R.id.busy)
+        homeContent = findViewById(R.id.homeContent)
+        scanList = findViewById(R.id.scanList)
+        chips = findViewById(R.id.chips)
+        homeEmpty = findViewById(R.id.homeEmpty)
+        pagePane = findViewById(R.id.pagePane)
+        textPane = findViewById(R.id.textPane)
+        pageTab = findViewById(R.id.pageTab)
+        textTab = findViewById(R.id.textTab)
+        translationCard = findViewById(R.id.translationCard)
+        translationLabel = findViewById(R.id.translationLabel)
+        translationText = findViewById(R.id.translationText)
+        dateChip = findViewById(R.id.dateChip)
         val backBtn = findViewById<Button>(R.id.backBtn)
         val moreBtn = findViewById<Button>(R.id.moreBtn)
-        val historyBtn = findViewById<Button>(R.id.historyBtn)
         val homeMenuBtn = findViewById<Button>(R.id.homeMenuBtn)
+        val exportBtn = findViewById<Button>(R.id.exportBtn)
         homeMenuBtn.setOnClickListener { showHomeMenu(it) }
 
         onBackPressedDispatcher.addCallback(this, backToHome)
 
-        listOf(scanBtn, saveBtn, shareBtn, copyBtn, copyTextBtn, scanAgainBtn, backBtn, moreBtn, historyBtn, homeMenuBtn)
+        val tools = listOf(R.id.toolFilter, R.id.toolRotate, R.id.toolReorder, R.id.toolSign, R.id.toolMarkup,
+            R.id.findBtn, R.id.redactBtn, R.id.speakBtn, R.id.insertBtn, R.id.closeTranslationBtn)
+            .map { findViewById<View>(it) }
+        (listOf(scanBtn, copyTextBtn, backBtn, moreBtn, homeMenuBtn, exportBtn, pageTab, textTab, dateChip) + tools)
             .forEach { addPressFeedback(it) }
 
-        scanBtn.setOnClickListener { startScan() }
-        scanAgainBtn.setOnClickListener { startScan() }
+        scanBtn.setOnClickListener { showNewScanSheet() }
         backBtn.setOnClickListener { showHome() }
-        historyBtn.setOnClickListener { historyLauncher.launch(Intent(this, HistoryActivity::class.java)) }
-        saveBtn.setOnClickListener { savePdf() }
-        shareBtn.setOnClickListener { chooseShareSize() }
-        copyTextBtn.setOnClickListener { copyText() }
-        copyBtn.setOnClickListener { copyPdf() }
         moreBtn.setOnClickListener { showMoreMenu(it) }
+        exportBtn.setOnClickListener { showExportSheet() }
+        resultTitle.setOnClickListener { renameCurrent() }
+        pageTab.setOnClickListener { selectTab(text = false) }
+        textTab.setOnClickListener { selectTab(text = true) }
+        findViewById<View>(R.id.toolFilter).setOnClickListener { chooseFilter() }
+        findViewById<View>(R.id.toolRotate).setOnClickListener { rotatePage() }
+        findViewById<View>(R.id.toolReorder).setOnClickListener { editWith(PagesActivity::class.java, PagesActivity.EXTRA_ID) }
+        findViewById<View>(R.id.toolSign).setOnClickListener { editWith(SignatureActivity::class.java, SignatureActivity.EXTRA_ID) }
+        findViewById<View>(R.id.toolMarkup).setOnClickListener { editWith(AnnotateActivity::class.java, AnnotateActivity.EXTRA_ID) }
+        findViewById<View>(R.id.findBtn).setOnClickListener { findReplace() }
+        findViewById<View>(R.id.redactBtn).setOnClickListener { redact() }
+        findViewById<View>(R.id.speakBtn).setOnClickListener { if (speaking) stopReading() else readAloud() }
+        copyTextBtn.setOnClickListener { copyText() }
+        dateChip.setOnClickListener { dateItem?.let { addToCalendar(it, currentText) } }
+        findViewById<View>(R.id.insertBtn).setOnClickListener { insertTranslation() }
+        findViewById<View>(R.id.closeTranslationBtn).setOnClickListener { Motion.fade(translationCard, false) }
+        preview.setOnTouchListener { v, e ->
+            // Tap the right half for the next page, the left half for the previous one.
+            if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                val count = current?.pageCount ?: 0
+                if (count > 1) showPage(if (e.x > v.width / 2f) pageIndex + 1 else pageIndex - 1)
+                v.performClick()
+            }
+            true
+        }
+        setupHomeList()
+        Sheets.segment(listOf(pageTab, textTab), 0)
 
         recognized.doAfterTextChanged { editable ->
             if (settingText) return@doAfterTextChanged
@@ -211,7 +262,11 @@ class MainActivity : LockedActivity() {
 
         // Start the intro once the first frame is laid out, so it isn't lost behind the launch screen.
         if (savedInstanceState == null && !Motion.reduced(this)) {
-            listOf(logo, findViewById(R.id.title), status, detail, scanBtn).forEach { it.alpha = 0f }
+            busy.visibility = View.VISIBLE
+            status.text = ""
+            detail.text = ""
+            logo.alpha = 0f
+            homeParts().forEach { it.alpha = 0f }
             var handled = false
             try {
                 splash?.setOnExitAnimationListener { provider ->
@@ -411,13 +466,13 @@ class MainActivity : LockedActivity() {
                 runOnUiThread {
                     setBusy(false)
                     showResult(scan, text, thumb, fresh = true)
-                    afterCapture(scan, text, mode)
+                    if (receiptNext) { receiptNext = false; addExpense() } else afterCapture(scan, text, mode)
                 }
             } catch (e: Exception) {
                 work.deleteRecursively()
                 runOnUiThread {
+                    receiptNext = false
                     setBusy(false)
-                    setStatus(getString(R.string.ready), getString(R.string.ready_detail))
                     Toast.makeText(this, R.string.error, Toast.LENGTH_LONG).show()
                 }
             }
@@ -429,17 +484,25 @@ class MainActivity : LockedActivity() {
         return Bitmap.createScaledBitmap(bitmap, w, bitmap.height * w / bitmap.width, true)
     }
 
-    private fun setBusy(busy: Boolean) {
-        // Reading happens on the home screen, where the logo's scan line can sweep.
-        if (busy && result.visibility == View.VISIBLE) {
+    /** While pages are read, the logo screen covers home with its sweeping scan line. */
+    private fun setBusy(on: Boolean) {
+        isBusy = on
+        if (on && result.visibility == View.VISIBLE) {
             result.visibility = View.GONE
             home.visibility = View.VISIBLE
             home.alpha = 1f
             backToHome.isEnabled = false
         }
-        scanBtn.isEnabled = !busy
-        scanBtn.animate().alpha(if (busy) 0.4f else 1f).setDuration(200).start()
-        if (busy) startSweep() else stopSweep()
+        scanBtn.isEnabled = !on
+        if (on) {
+            logo.alpha = 1f
+            Motion.fade(busy, true)
+            startSweep()
+        } else {
+            stopSweep()
+            Motion.fade(busy, false)
+            refreshHome()
+        }
     }
 
     // ---- Screens ----
@@ -470,29 +533,36 @@ class MainActivity : LockedActivity() {
     }
 
     private fun showResult(scan: Scan, text: String, thumb: Bitmap?, fresh: Boolean) {
+        val sameScan = current?.id == scan.id && result.visibility == View.VISIBLE
         current = scan
-        preview.setImageBitmap(thumb)
-        resultTitle.text = if (fresh) getString(R.string.scan_complete) else scan.title
-        pageTag.text = getString(
-            R.string.page_tag,
-            resources.getQuantityString(R.plurals.pages, scan.pageCount, scan.pageCount),
-            getString(if (text.isNotBlank()) R.string.text_found else R.string.no_text)
-        )
+        resultTitle.text = scan.title
         setEditorText(text)
         recognized.scrollTo(0, 0)
+        updateDateChip(text)
+        if (!sameScan) {
+            pageIndex = 0
+            translationCard.visibility = View.GONE
+            selectTab(text = false, animate = false)
+        }
+        pageIndex = pageIndex.coerceIn(0, (scan.pageCount - 1).coerceAtLeast(0))
+        if (pageIndex == 0 && thumb != null) {
+            preview.setImageBitmap(thumb)
+            updatePageTag()
+        } else showPage(pageIndex)
+        if (sameScan) return
 
         val enter = {
             home.visibility = View.GONE
             result.visibility = View.VISIBLE
             result.alpha = 1f
             backToHome.isEnabled = true
-            // Header, preview, text box, tiles and button rise in one after another.
-            listOf(R.id.resultHeader, R.id.previewCard, R.id.textCard, R.id.tiles, R.id.scanAgainBtn)
+            // Header, switch, page and Export rise in one after another.
+            listOf(R.id.resultHeader, R.id.segment, R.id.panes, R.id.exportBtn)
                 .map { findViewById<View>(it) }
                 .forEachIndexed { i, v ->
                     v.alpha = 0f
                     v.translationY = 24f * dp
-                    if (v.id == R.id.previewCard) { v.scaleX = 0.97f; v.scaleY = 0.97f }
+                    if (v.id == R.id.panes) { v.scaleX = 0.97f; v.scaleY = 0.97f }
                     v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
                         .setStartDelay(i * 60L).setDuration(420)
                         .setInterpolator(Motion.ease).start()
@@ -511,7 +581,7 @@ class MainActivity : LockedActivity() {
         recognized.clearFocus()
         hideKeyboard()
         backToHome.isEnabled = false
-        setStatus(getString(R.string.ready), getString(R.string.ready_detail))
+        refreshHome()
         result.animate().alpha(0f).translationY(12f * dp).setDuration(160).withEndAction {
             result.visibility = View.GONE
             result.alpha = 1f
@@ -524,6 +594,314 @@ class MainActivity : LockedActivity() {
         }.start()
     }
 
+    // ---- Page / Text ----
+
+    private fun selectTab(text: Boolean, animate: Boolean = true) {
+        if (!text) { recognized.clearFocus(); hideKeyboard() }
+        textMode = text
+        Sheets.segment(listOf(pageTab, textTab), if (text) 1 else 0)
+        val show = if (text) textPane else pagePane
+        val hide = if (text) pagePane else textPane
+        hide.visibility = View.GONE
+        show.visibility = View.VISIBLE
+        if (animate && !Motion.reduced(this)) {
+            show.alpha = 0f
+            show.translationX = (if (text) 18f else -18f) * dp
+            show.animate().alpha(1f).translationX(0f).setDuration(260).setInterpolator(Motion.ease).start()
+        }
+    }
+
+    private fun updatePageTag() {
+        val count = current?.pageCount ?: 0
+        pageTag.text = if (count == 0) "" else getString(R.string.page_of, pageIndex + 1, count)
+    }
+
+    /** Shows page [index] (wrapping is not allowed: the ends just stay put). */
+    private fun showPage(index: Int) {
+        val scan = current ?: return
+        val pages = scan.pages
+        if (pages.isEmpty()) { preview.setImageDrawable(null); updatePageTag(); return }
+        val target = index.coerceIn(0, pages.size - 1)
+        val moving = target != pageIndex
+        val forward = target > pageIndex
+        pageIndex = target
+        updatePageTag()
+        val file = pages[target]
+        background({ Ocr.loadBitmap(file, 1400) }) { bmp ->
+            if (current?.id != scan.id || pageIndex != target) return@background
+            if (!moving || Motion.reduced(this)) { preview.setImageBitmap(bmp); return@background }
+            val shift = (if (forward) -1 else 1) * 24f * dp
+            preview.animate().alpha(0f).translationX(shift).setDuration(120).withEndAction {
+                preview.setImageBitmap(bmp)
+                preview.translationX = -shift
+                preview.animate().alpha(1f).translationX(0f).setDuration(220).setInterpolator(Motion.ease).start()
+            }.start()
+        }
+    }
+
+    /** Turns the page on screen a quarter turn clockwise and reads it again. */
+    private fun rotatePage() {
+        val scan = current ?: return
+        saveTextNow()
+        val index = pageIndex
+        toast(R.string.saving)
+        background({
+            val pages = scan.pages
+            val work = File(cacheDir, "rotate").apply { deleteRecursively(); mkdirs() }
+            val list = pages.mapIndexed { i, file ->
+                if (i != index) return@mapIndexed file to Ocr.forPage(file)
+                val src = Ocr.loadBitmap(file, 3200) ?: throw IllegalStateException("No page")
+                val m = android.graphics.Matrix().apply { postRotate(90f) }
+                val turned = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+                if (turned !== src) src.recycle()
+                val out = File(work, "page_$i.jpg")
+                out.outputStream().use { turned.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                val ocr = try { Ocr.recognize(turned) } catch (_: Exception) { PageOcr(turned.width, turned.height, "", emptyList()) }
+                turned.recycle()
+                out to ocr
+            }
+            val updated = ScanStore.replacePages(this, scan, list)
+            work.deleteRecursively()
+            updated to ScanStore.text(updated)
+        }) { (updated, text) ->
+            current = updated
+            setEditorText(text)
+            pageIndex = -1 // force a reload of the same page
+            showPage(index)
+        }
+    }
+
+    /** "Dec 15 · Add to calendar" when the text mentions an upcoming date. */
+    private fun updateDateChip(text: String) {
+        dateItem = null
+        dateChip.visibility = View.GONE
+        val forId = current?.id
+        background({
+            val since = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+            Detect.dates(text).firstOrNull { it.time >= since }
+        }) { item ->
+            if (item == null || current?.id != forId) return@background
+            dateItem = item
+            val label = java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(java.util.Date(item.time))
+            dateChip.text = getString(R.string.date_chip, label)
+            Motion.fade(dateChip, true)
+        }
+    }
+
+    private fun insertTranslation() {
+        val add = translationText.text.toString()
+        if (add.isBlank()) return
+        val at = recognized.selectionEnd.takeIf { recognized.hasFocus() && it >= 0 } ?: recognized.text.length
+        val before = recognized.text.substring(0, at)
+        val joined = (if (before.isNotEmpty() && !before.endsWith("\n")) "\n\n" else "") + add
+        recognized.text.insert(at, joined) // through the watcher, so it is auto-saved
+        Motion.fade(translationCard, false)
+    }
+
+    // ---- Home list ----
+
+    private class HomeEntry(val scan: Scan, val text: String) {
+        // Locked scans are found by title only, so their text never shows in search.
+        val haystack = (if (scan.vault) scan.title else scan.title + "\n" + text).lowercase(java.util.Locale.getDefault())
+    }
+
+    private var homeEntries: List<HomeEntry> = emptyList()
+    private var homeQuery = ""
+    private var homeFilter = ""          // "" = All, LOCKED = locked scans, otherwise a folder
+    private val LOCKED = "\u0000locked"
+    private val homeThumbs = android.util.LruCache<String, Bitmap>(40)
+    private val homeAdapter = HomeAdapter()
+
+    private fun homeParts(): List<View> = listOf(
+        findViewById<View>(R.id.title), findViewById<View>(R.id.search), findViewById<View>(R.id.chipScroll), scanList, scanBtn
+    )
+
+    private fun setupHomeList() {
+        scanList.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        scanList.adapter = homeAdapter
+        findViewById<EditText>(R.id.search).doAfterTextChanged {
+            homeQuery = it?.toString().orEmpty().trim().lowercase(java.util.Locale.getDefault())
+            applyHomeFilter()
+        }
+        refreshHome()
+    }
+
+    private fun refreshHome() {
+        background({ ScanStore.list(this).map { HomeEntry(it, ScanStore.text(it)) } }) { entries ->
+            val first = homeEntries.isEmpty() && entries.isNotEmpty()
+            homeEntries = entries
+            buildHomeChips()
+            applyHomeFilter()
+            if (first && !Motion.reduced(this)) scanList.scheduleLayoutAnimation()
+        }
+    }
+
+    /** All, then each folder, then Locked when any scan is locked. */
+    private fun buildHomeChips() {
+        val folders = homeEntries.map { it.scan.folder }.filter { it.isNotEmpty() }.distinct().sorted()
+        val keys = listOf("") + folders + (if (homeEntries.any { it.scan.vault }) listOf(LOCKED) else emptyList())
+        if (homeFilter !in keys) homeFilter = ""
+        chips.setOnCheckedStateChangeListener(null)
+        chips.removeAllViews()
+        findViewById<View>(R.id.chipScroll).visibility = if (keys.size > 1) View.VISIBLE else View.GONE
+        val stroke = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(getColor(R.color.accent), getColor(R.color.card_stroke))
+        )
+        val fill = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(getColor(R.color.accent_soft), android.graphics.Color.TRANSPARENT)
+        )
+        keys.forEach { key ->
+            val chip = com.google.android.material.chip.Chip(this).apply {
+                text = when (key) { "" -> getString(R.string.all); LOCKED -> getString(R.string.locked); else -> key }
+                isCheckable = true
+                isCheckedIconVisible = false
+                tag = key
+                id = View.generateViewId()
+                chipBackgroundColor = fill
+                chipStrokeColor = stroke
+                chipStrokeWidth = 1f * dp
+                chipMinHeight = 40f * dp
+                shapeAppearanceModel = shapeAppearanceModel.withCornerSize(20f * dp)
+                setTextColor(getColor(R.color.ink))
+                textSize = 15f
+                chipStartPadding = 6f * dp
+                chipEndPadding = 6f * dp
+            }
+            chips.addView(chip)
+            if (key == homeFilter) chip.isChecked = true
+        }
+        chips.setOnCheckedStateChangeListener { group, ids ->
+            homeFilter = ids.firstOrNull()?.let { group.findViewById<View>(it)?.tag as? String }.orEmpty()
+            applyHomeFilter()
+        }
+    }
+
+    private fun applyHomeFilter() {
+        val shown = homeEntries.filter { e ->
+            val inFilter = when (homeFilter) {
+                "" -> true
+                LOCKED -> e.scan.vault
+                else -> e.scan.folder == homeFilter
+            }
+            inFilter && (homeQuery.isEmpty() || e.haystack.contains(homeQuery))
+        }
+        homeAdapter.submit(shown)
+        homeEmpty.setText(if (homeEntries.isEmpty()) R.string.home_empty else R.string.no_results)
+        Motion.fade(homeEmpty, shown.isEmpty())
+    }
+
+    private fun openFromHome(scan: Scan) {
+        if (!scan.vault) { openScan(scan.id); return }
+        Lock.prompt(this, getString(R.string.vault_unlock)) { ok -> if (ok) openScan(scan.id) }
+    }
+
+    /** "Today · 2 pages", "Yesterday · 1 page", or the date as 2026-12-03. */
+    private fun scanMeta(scan: Scan): String {
+        val day = when {
+            android.text.format.DateUtils.isToday(scan.date) -> getString(R.string.today)
+            android.text.format.DateUtils.isToday(scan.date + 24 * 60 * 60 * 1000L) -> getString(R.string.yesterday)
+            else -> java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(scan.date))
+        }
+        val pages = resources.getQuantityString(R.plurals.pages, scan.pageCount, scan.pageCount)
+        return getString(R.string.page_tag, day, pages)
+    }
+
+    private fun homeThumb(scan: Scan, target: ImageView) {
+        val key = scan.id + ":" + (scan.pages.firstOrNull()?.lastModified() ?: 0)
+        target.tag = key
+        target.setImageDrawable(null)
+        if (scan.vault) return // a blank page: nothing of a locked scan shows on home
+        homeThumbs.get(key)?.let { target.setImageBitmap(it); return }
+        io.execute {
+            val bmp = try { scan.pages.firstOrNull()?.let { Ocr.loadBitmap(it, 300) } } catch (_: Exception) { null }
+                ?: return@execute
+            runOnUiThread {
+                homeThumbs.put(key, bmp)
+                if (target.tag == key) target.setImageBitmap(bmp)
+            }
+        }
+    }
+
+    private inner class HomeAdapter : androidx.recyclerview.widget.RecyclerView.Adapter<HomeAdapter.Holder>() {
+        private var items: List<HomeEntry> = emptyList()
+
+        @android.annotation.SuppressLint("NotifyDataSetChanged")
+        fun submit(list: List<HomeEntry>) {
+            items = list
+            notifyDataSetChanged()
+        }
+
+        inner class Holder(v: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(v) {
+            val thumb: ImageView = v.findViewById(R.id.thumb)
+            val title: TextView = v.findViewById(R.id.title)
+            val meta: TextView = v.findViewById(R.id.meta)
+            val badge: com.google.android.material.button.MaterialButton = v.findViewById(R.id.menuBtn)
+        }
+
+        override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int) = Holder(
+            android.view.LayoutInflater.from(parent.context).inflate(R.layout.item_scan, parent, false).apply {
+                background = getDrawable(R.drawable.bg_row)
+                findViewById<ImageView>(R.id.thumb).apply {
+                    setBackgroundColor(getColor(R.color.page_white))
+                    clipToOutline = true
+                    outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: android.graphics.Outline) =
+                            outline.setRoundRect(0, 0, view.width, view.height, 6f * dp)
+                    }
+                }
+            }
+        )
+
+        override fun getItemCount() = items.size
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val scan = items[position].scan
+            holder.title.text = scan.title
+            holder.meta.text = scanMeta(scan)
+            homeThumb(scan, holder.thumb)
+            holder.badge.setIconResource(R.drawable.ic_lock)
+            holder.badge.isClickable = false
+            holder.badge.visibility = if (scan.vault) View.VISIBLE else View.INVISIBLE
+            holder.itemView.setOnClickListener { openFromHome(scan) }
+            // Long-press opens the full manager: select, merge, compare, move, delete.
+            holder.itemView.setOnLongClickListener {
+                historyLauncher.launch(Intent(this@MainActivity, HistoryActivity::class.java))
+                true
+            }
+        }
+    }
+
+    // ---- New scan sheet ----
+
+    private var receiptNext = false
+
+    private fun showNewScanSheet() {
+        val (dialog, view) = Sheets.open(this, R.layout.sheet_new_scan)
+        val grid = view.findViewById<android.widget.GridLayout>(R.id.grid)
+        val options = listOf(
+            Triple(R.string.opt_document, R.string.opt_document_sub) { startScan() },
+            Triple(R.string.opt_batch, R.string.opt_batch_sub) { startScan(CaptureMode.BATCH) },
+            Triple(R.string.opt_id, R.string.opt_id_sub) { startScan(CaptureMode.ID_CARD) },
+            Triple(R.string.opt_receipt, R.string.opt_receipt_sub) { receiptNext = true; startScan() },
+            Triple(R.string.opt_qr, R.string.opt_qr_sub) { scanCode() },
+            Triple(R.string.opt_import, R.string.opt_import_sub) {
+                try {
+                    Lock.expectingReturn = true
+                    openFileLauncher.launch(DocKind.openable)
+                } catch (_: Exception) { toast(R.string.cant_open) }
+            }
+        )
+        options.forEach { (title, sub, action) ->
+            Sheets.option(this, grid, getString(title), getString(sub), centered = false).setOnClickListener {
+                dialog.dismiss()
+                action()
+            }
+        }
+        dialog.show()
+    }
+
     private fun hideKeyboard() {
         getSystemService(android.view.inputmethod.InputMethodManager::class.java)
             ?.hideSoftInputFromWindow(recognized.windowToken, 0)
@@ -533,13 +911,11 @@ class MainActivity : LockedActivity() {
 
     private fun showMoreMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
+        // Page tools, text tools and Export have their own places on screen; the rest live here.
         val items = listOf(
-            if (speaking) R.string.stop_reading else R.string.read_aloud,
-            R.string.quick_send, R.string.smart_details, R.string.amounts, R.string.find_replace, R.string.redact,
-            R.string.manage_pages, R.string.annotate, R.string.filters, R.string.sign, R.string.translate,
-            R.string.add_expense, R.string.save_contact, R.string.watermark,
-            R.string.export_as, R.string.table_csv, R.string.export_images, R.string.share_images,
-            R.string.protect, R.string.move_to_folder, R.string.rename
+            R.string.translate, R.string.quick_send, R.string.smart_details, R.string.amounts,
+            R.string.add_expense, R.string.save_contact, R.string.watermark, R.string.table_csv,
+            R.string.move_to_folder, R.string.rename
         )
         val sendTo = Prefs.quickSend(this).second
         items.forEachIndexed { i, res ->
@@ -556,7 +932,7 @@ class MainActivity : LockedActivity() {
                 R.string.export_images -> saveImages()
                 R.string.share_images -> shareImages()
                 R.string.export_word -> exportWord()
-                R.string.export_as -> chooseExportFormat()
+
                 R.string.translate -> chooseTranslation()
                 R.string.protect -> askPassword()
                 R.string.rename -> renameCurrent()
@@ -607,6 +983,7 @@ class MainActivity : LockedActivity() {
         R.string.add_expense to R.drawable.m_receipt, R.string.save_contact to R.drawable.m_contact,
         R.string.watermark to R.drawable.m_watermark, R.string.export_word to R.drawable.m_doc,
         R.string.export_as to R.drawable.m_share, R.string.open_file to R.drawable.m_folder,
+        R.string.manage_scans to R.drawable.m_grid,
         R.string.table_csv to R.drawable.m_table, R.string.export_images to R.drawable.m_image,
         R.string.share_images to R.drawable.m_share, R.string.protect to R.drawable.m_lock,
         R.string.move_to_folder to R.drawable.m_folder, R.string.rename to R.drawable.m_rename,
@@ -635,11 +1012,8 @@ class MainActivity : LockedActivity() {
     private fun showHomeMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
         val m = popup.menu
-        m.add(0, R.string.scan_batch, 0, R.string.scan_batch)
-        m.add(0, R.string.scan_id_card, 0, R.string.scan_id_card)
         m.add(0, R.string.scan_business_card, 0, R.string.scan_business_card)
-        m.add(0, R.string.scan_code, 0, R.string.scan_code)
-        m.add(0, R.string.open_file, 0, R.string.open_file)
+        m.add(0, R.string.manage_scans, 0, R.string.manage_scans)
         m.add(0, R.string.expenses, 1, R.string.expenses)
         m.add(0, R.string.vocabulary, 1, R.string.vocabulary)
         m.add(0, R.string.trash, 1, R.string.trash)
@@ -675,6 +1049,7 @@ class MainActivity : LockedActivity() {
                 R.string.storage -> showStorage()
                 R.string.feedback -> sendFeedback()
                 R.string.tour -> Tour.show(this)
+                R.string.manage_scans -> historyLauncher.launch(Intent(this, HistoryActivity::class.java))
                 R.string.open_file -> try {
                     Lock.expectingReturn = true
                     openFileLauncher.launch(DocKind.openable)
@@ -850,9 +1225,7 @@ class MainActivity : LockedActivity() {
                     .make(findViewById(android.R.id.content), R.string.receipt_detected, 8000)
                     .setAction(R.string.add_expense) { addExpense() }
                     .show()
-            } else {
-                offerDate(text)
-            }
+            } else Unit // an upcoming date shows as a chip in the Text tab
         }
     }
 
@@ -1161,41 +1534,153 @@ class MainActivity : LockedActivity() {
         }
     }
 
-    private fun chooseExportFormat() {
-        val scan = current ?: return
-        saveTextNow()
-        val options = listOf(
-            R.string.fmt_pdf to DocKind.PDF,
-            R.string.fmt_docx to DocKind.DOCX,
-            R.string.fmt_xlsx to DocKind.XLSX,
-            R.string.fmt_html to DocKind.HTML,
-            R.string.fmt_html_images to DocKind.HTML
-        )
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.export_as)
-            .setItems(options.map { getString(it.first) }.toTypedArray()) { _, which ->
-                val (label, kind) = options[which]
-                val text = currentText
-                val write: (java.io.OutputStream) -> Unit = when (kind) {
-                    DocKind.PDF -> { out -> scan.pdf.inputStream().use { it.copyTo(out) } }
-                    DocKind.DOCX -> { out -> Exporter.writeDocx(text, out) }
-                    DocKind.XLSX -> { out -> Formats.writeXlsx(Formats.splitRows(text), out) }
-                    DocKind.HTML -> { out ->
-                        Formats.writeHtml(text, scan.title, if (label == R.string.fmt_html_images) scan.pages else emptyList(), out)
-                    }
-                    else -> return@setItems
-                }
-                exportTo(kind, scan.title, write)
-            }
-            .show()
+    // ---- Export sheet ----
+
+    private enum class ExportFormat(val label: Int, val ext: String, val mime: String) {
+        PDF(R.string.fmt_pdf_short, "pdf", "application/pdf"),
+        WORD(R.string.fmt_word_short, "docx", DocKind.DOCX.mime),
+        EXCEL(R.string.fmt_excel_short, "xlsx", DocKind.XLSX.mime),
+        HTML(R.string.fmt_html_short, "html", "text/html"),
+        IMAGES(R.string.fmt_images_short, "jpg", "image/jpeg"),
+        TEXT(R.string.fmt_text_short, "txt", "text/plain")
     }
 
-    private fun exportTo(kind: DocKind, title: String, write: (java.io.OutputStream) -> Unit) {
+    private var exportFormat = ExportFormat.PDF
+    private var exportSize = PdfSize.ORIGINAL
+
+    private fun showExportSheet() {
+        val scan = current ?: return
+        saveTextNow()
+        val (dialog, view) = Sheets.open(this, R.layout.sheet_export)
+        val grid = view.findViewById<android.widget.GridLayout>(R.id.grid)
+        val sizeRow = view.findViewById<View>(R.id.sizeRow)
+        val protectRow = view.findViewById<View>(R.id.protectRow)
+        val protect = view.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.protectSwitch)
+        val sizes = listOf(R.id.sizeOriginal, R.id.sizeMedium, R.id.sizeSmall)
+            .map { view.findViewById<com.google.android.material.button.MaterialButton>(it) }
+        val sizeValues = listOf(PdfSize.ORIGINAL, PdfSize.MEDIUM, PdfSize.SMALL)
+        var password: String? = null
+
+        fun pdfOnly() {
+            val pdf = exportFormat == ExportFormat.PDF
+            sizeRow.visibility = if (pdf) View.VISIBLE else View.GONE
+            protectRow.visibility = if (pdf) View.VISIBLE else View.GONE
+        }
+        val tiles = ExportFormat.entries.map { f ->
+            Sheets.option(this, grid, getString(f.label), ".${f.ext}", centered = true)
+        }
+        tiles.forEachIndexed { i, tile ->
+            tile.setOnClickListener {
+                exportFormat = ExportFormat.entries[i]
+                Sheets.choose(tiles, tile)
+                pdfOnly()
+            }
+        }
+        Sheets.choose(tiles, tiles[exportFormat.ordinal])
+        sizes.forEachIndexed { i, b ->
+            Motion.press(b)
+            b.setOnClickListener { exportSize = sizeValues[i]; Sheets.segment(sizes, i) }
+        }
+        Sheets.segment(sizes, sizeValues.indexOf(exportSize))
+        protect.setOnCheckedChangeListener { sw, on ->
+            if (!on) { password = null; return@setOnCheckedChangeListener }
+            askExportPassword { pw ->
+                if (pw == null) sw.isChecked = false else password = pw
+            }
+        }
+        pdfOnly()
+
+        view.findViewById<View>(R.id.saveBtn).setOnClickListener {
+            dialog.dismiss()
+            exportSave(scan, exportFormat, exportSize, password)
+        }
+        view.findViewById<View>(R.id.shareBtn).setOnClickListener {
+            dialog.dismiss()
+            exportShare(scan, exportFormat, exportSize, password)
+        }
+        Motion.press(view.findViewById(R.id.saveBtn), view.findViewById(R.id.shareBtn))
+        dialog.show()
+    }
+
+    private fun askExportPassword(done: (String?) -> Unit) {
+        fun field(hint: Int) = EditText(this).apply {
+            setHint(hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val pass = field(R.string.protect_hint)
+        val confirm = field(R.string.protect_confirm_hint)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            addView(pass)
+            addView(confirm)
+        }
+        var given: String? = null
+        val dialog: AlertDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.protect)
+            .setMessage(R.string.protect_note)
+            .setView(box)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.ok, null)
+            .setOnDismissListener { done(given) }
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val pw = pass.text.toString()
+            if (pw.length < 4 || pw != confirm.text.toString()) {
+                toast(R.string.protect_mismatch)
+                return@setOnClickListener
+            }
+            given = pw
+            dialog.dismiss()
+        }
+    }
+
+    /** Writes the chosen format. Blocking: runs in the background. */
+    private fun writeExport(scan: Scan, f: ExportFormat, size: PdfSize, password: String?, text: String, out: java.io.OutputStream) {
+        when (f) {
+            ExportFormat.PDF -> {
+                val base = ScanStore.compressed(this, scan, size)
+                if (password != null) Exporter.writeProtected(this, base, password, out)
+                else base.inputStream().use { it.copyTo(out) }
+            }
+            ExportFormat.WORD -> Exporter.writeDocx(text, out)
+            ExportFormat.EXCEL -> Formats.writeXlsx(Formats.splitRows(text), out)
+            ExportFormat.HTML -> Formats.writeHtml(text, scan.title, emptyList(), out)
+            ExportFormat.TEXT -> out.write(text.toByteArray(Charsets.UTF_8))
+            ExportFormat.IMAGES -> throw IllegalStateException("Images are saved as separate files")
+        }
+    }
+
+    private fun exportSave(scan: Scan, f: ExportFormat, size: PdfSize, password: String?) {
+        if (f == ExportFormat.IMAGES) { saveImages(); return }
+        val text = currentText
+        exportTo(f.mime, f.ext, scan.title) { out -> writeExport(scan, f, size, password, text, out) }
+    }
+
+    private fun exportShare(scan: Scan, f: ExportFormat, size: PdfSize, password: String?) {
+        if (f == ExportFormat.IMAGES) { shareImages(); return }
+        val text = currentText
+        if (f != ExportFormat.PDF || size != PdfSize.ORIGINAL || password != null) toast(R.string.preparing)
+        background({
+            val dir = File(cacheDir, "share").apply { mkdirs() }
+            val file = File(dir, "${Exporter.safeName(scan.title)}.${f.ext}")
+            file.outputStream().use { writeExport(scan, f, size, password, text, it) }
+            file
+        }) { file ->
+            if (f == ExportFormat.PDF) sharePdf(file)
+            else try {
+                Lock.expectingReturn = true
+                startActivity(Intent.createChooser(Exporter.shareFileIntent(this, file, f.mime), null))
+            } catch (_: Exception) { toast(R.string.error_generic) }
+        }
+    }
+
+    private fun exportTo(mime: String, ext: String, title: String, write: (java.io.OutputStream) -> Unit) {
         pendingExport = write
         val i = Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType(kind.mime)
-            .putExtra(Intent.EXTRA_TITLE, "${Exporter.safeName(title)}.${kind.ext}")
+            .setType(mime)
+            .putExtra(Intent.EXTRA_TITLE, "${Exporter.safeName(title)}.$ext")
         try {
             Lock.expectingReturn = true
             exportLauncher.launch(i)
@@ -1318,7 +1803,7 @@ class MainActivity : LockedActivity() {
                         .addOnSuccessListener { translated ->
                             progress.dismiss()
                             translator.close()
-                            if (!cancelled && !isFinishing) showTranslation(translated)
+                            if (!cancelled && !isFinishing) showTranslation(translated, from, to)
                         }
                         .addOnFailureListener(fail)
                 }
@@ -1328,24 +1813,12 @@ class MainActivity : LockedActivity() {
         }
     }
 
-    private fun showTranslation(translated: String) {
-        val view = TextView(this).apply {
-            text = translated
-            setTextIsSelectable(true)
-            textSize = 16f
-            setTextColor(getColor(R.color.ink_soft))
-            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
-        }
-        val scroll = android.widget.ScrollView(this).apply { addView(view) }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.translation)
-            .setView(scroll)
-            .setNegativeButton(R.string.cancel, null)
-            .setNeutralButton(R.string.copy) { _, _ -> copyToClipboard(translated) }
-            .setPositiveButton(R.string.replace_text) { _, _ ->
-                recognized.setText(translated) // goes through the watcher, so it is auto-saved
-            }
-            .show()
+    /** The translation sits under the text in its own card, ready to insert. */
+    private fun showTranslation(translated: String, from: String, to: String) {
+        translationLabel.text = getString(R.string.translation_pair, langName(from), langName(to))
+        translationText.text = translated
+        if (!textMode) selectTab(text = true)
+        Motion.fade(translationCard, true)
     }
 
     // ---- Password protection (PDFBox, AES-256) ----
@@ -1533,20 +2006,6 @@ class MainActivity : LockedActivity() {
     }
 
     /** After a scan: offers the first upcoming date it mentions. */
-    private fun offerDate(text: String) {
-        background({
-            val now = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-            Detect.dates(text).firstOrNull { it.time >= now }
-        }) { item ->
-            item ?: return@background
-            val label = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(item.time))
-            com.google.android.material.snackbar.Snackbar
-                .make(findViewById(android.R.id.content), getString(R.string.date_found, label), 8000)
-                .setAction(R.string.add_to_calendar) { addToCalendar(item, text) }
-                .show()
-        }
-    }
-
     // ---- Amounts ----
 
     private val currencies = listOf("", "¥", "€", "$", "FCFA", "£")
@@ -2001,7 +2460,9 @@ class MainActivity : LockedActivity() {
         introStarted = true
         val title = findViewById<View>(R.id.title)
         if (Motion.reduced(this)) {
-            listOf(logo, title, status, detail, scanBtn).forEach { it.alpha = 1f }
+            logo.alpha = 1f
+            homeParts().forEach { it.alpha = 1f }
+            if (!isBusy) busy.visibility = View.GONE
             return
         }
         val mark = findViewById<ImageView>(R.id.mark)
@@ -2043,27 +2504,30 @@ class MainActivity : LockedActivity() {
                 }
             }.start()
 
-        // Wordmark opens its letter spacing as it fades in.
-        (title as? android.view.ViewGroup)?.getChildAt(0)?.let { word ->
-            if (word is TextView) {
-                val end = word.letterSpacing
-                ValueAnimator.ofFloat(0.4f, end).apply {
-                    startDelay = logoDelay + 300
-                    duration = 700
-                    interpolator = Motion.ease
-                    addUpdateListener { word.letterSpacing = it.animatedValue as Float }
-                    start()
+        // Then the logo screen lifts away and home rises in: wordmark, search, folders, list, New scan.
+        val reveal = logoDelay + 1500L
+        main.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            if (!isBusy) Motion.fade(busy, false)
+            (title as? android.view.ViewGroup)?.getChildAt(0)?.let { word ->
+                if (word is TextView) {
+                    val end = word.letterSpacing
+                    ValueAnimator.ofFloat(0.3f, end).apply {
+                        duration = 700
+                        interpolator = Motion.ease
+                        addUpdateListener { word.letterSpacing = it.animatedValue as Float }
+                        start()
+                    }
                 }
             }
-        }
-
-        listOf(title, status, detail, scanBtn).forEachIndexed { i, v ->
-            v.alpha = 0f
-            v.translationY = 28f * dp
-            v.animate().alpha(1f).translationY(0f)
-                .setStartDelay(logoDelay + 320L + i * 90L).setDuration(520)
-                .setInterpolator(Motion.ease).start()
-        }
+            homeParts().forEachIndexed { i, v ->
+                v.alpha = 0f
+                v.translationY = 28f * dp
+                v.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(120L + i * 80L).setDuration(520)
+                    .setInterpolator(Motion.ease).start()
+            }
+        }, reveal)
     }
 
     /** One accent pass down a freshly read page, then it fades. */
