@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ScanX mark: a white X over a thin scan line, sized for the 72dp visible area of a 108dp adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M24,54 L84,54"
+        android:strokeWidth="0.4"
+        android:strokeColor="#E6FFFFFF" />
+    <path
+        android:pathData="M37.2,36 L70.8,72 M70.8,36 L37.2,72"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="butt"
+        android:strokeColor="#FFFFFFFF" />
+</vector>

@@ -35,4 +35,12 @@
         android:layout_marginTop="12dp"
         android:enabled="false"
         android:text="@string/share" />
+
+    <Button
+        android:id="@+id/copyBtn"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:enabled="false"
+        android:text="@string/copy_text" />
 </LinearLayout>
