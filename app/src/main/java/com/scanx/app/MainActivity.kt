@@ -95,7 +95,35 @@ class MainActivity : LockedActivity() {
             if (res.resultCode == RESULT_OK) openScan(id, keepTitle = true)
         }
 
-    private lateinit var lockBtn: com.google.android.material.button.MaterialButton
+    private var tts: android.speech.tts.TextToSpeech? = null
+    private var speaking = false
+
+    private val backupLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            if (uri == null) return@registerForActivityResult
+            toast(R.string.backup_working)
+            background({
+                contentResolver.openOutputStream(uri)?.use { Backup.write(this, it) }
+                    ?: throw IllegalStateException()
+            }) { toast(R.string.backup_done) }
+        }
+
+    private val restoreLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            toast(R.string.restore_working)
+            io.execute {
+                val added = try {
+                    contentResolver.openInputStream(uri)?.use { Backup.restore(this, it) } ?: -1
+                } catch (e: Exception) {
+                    -1
+                }
+                runOnUiThread {
+                    if (added < 0) toast(R.string.restore_invalid)
+                    else Toast.makeText(this, resources.getQuantityString(R.plurals.restored, added, added), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
 
     /** Back from the result screen returns home instead of closing the app. */
     private val backToHome = object : OnBackPressedCallback(false) {
@@ -126,13 +154,12 @@ class MainActivity : LockedActivity() {
         val backBtn = findViewById<Button>(R.id.backBtn)
         val moreBtn = findViewById<Button>(R.id.moreBtn)
         val historyBtn = findViewById<Button>(R.id.historyBtn)
-        lockBtn = findViewById(R.id.lockBtn)
-        updateLockIcon()
-        lockBtn.setOnClickListener { toggleLock() }
+        val homeMenuBtn = findViewById<Button>(R.id.homeMenuBtn)
+        homeMenuBtn.setOnClickListener { showHomeMenu(it) }
 
         onBackPressedDispatcher.addCallback(this, backToHome)
 
-        listOf(scanBtn, saveBtn, shareBtn, copyBtn, copyTextBtn, scanAgainBtn, backBtn, moreBtn, historyBtn, lockBtn)
+        listOf(scanBtn, saveBtn, shareBtn, copyBtn, copyTextBtn, scanAgainBtn, backBtn, moreBtn, historyBtn, homeMenuBtn)
             .forEach { addPressFeedback(it) }
 
         scanBtn.setOnClickListener { startScan() }
@@ -166,8 +193,14 @@ class MainActivity : LockedActivity() {
         saveTextNow()
     }
 
+    override fun onStop() {
+        super.onStop()
+        stopReading()
+    }
+
     override fun onDestroy() {
         sweep?.cancel()
+        tts?.shutdown()
         io.shutdown()
         super.onDestroy()
     }
@@ -355,6 +388,7 @@ class MainActivity : LockedActivity() {
     }
 
     private fun showHome() {
+        stopReading()
         main.removeCallbacks(autoSave)
         saveTextNow()
         recognized.clearFocus()
@@ -380,8 +414,9 @@ class MainActivity : LockedActivity() {
     private fun showMoreMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
         val items = listOf(
-            R.string.manage_pages, R.string.sign, R.string.translate,
-            R.string.export_word, R.string.export_images, R.string.share_images,
+            if (speaking) R.string.stop_reading else R.string.read_aloud,
+            R.string.manage_pages, R.string.sign, R.string.translate, R.string.add_expense,
+            R.string.export_word, R.string.table_csv, R.string.export_images, R.string.share_images,
             R.string.protect, R.string.move_to_folder, R.string.rename
         )
         items.forEachIndexed { i, res -> popup.menu.add(0, res, i, res) }
@@ -396,6 +431,10 @@ class MainActivity : LockedActivity() {
                 R.string.manage_pages -> editWith(PagesActivity::class.java, PagesActivity.EXTRA_ID)
                 R.string.sign -> editWith(SignatureActivity::class.java, SignatureActivity.EXTRA_ID)
                 R.string.move_to_folder -> moveToFolder()
+                R.string.read_aloud -> readAloud()
+                R.string.stop_reading -> stopReading()
+                R.string.add_expense -> addExpense()
+                R.string.table_csv -> tableToCsv()
             }
             true
         }
@@ -417,10 +456,41 @@ class MainActivity : LockedActivity() {
         }
     }
 
-    // ---- App lock ----
+    // ---- Home menu: tools and settings ----
 
-    private fun updateLockIcon() {
-        lockBtn.setIconResource(if (Lock.isEnabled(this)) R.drawable.ic_lock else R.drawable.ic_lock_open)
+    private fun showHomeMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        val m = popup.menu
+        m.add(0, R.string.scan_code, 0, R.string.scan_code)
+        m.add(0, R.string.expenses, 1, R.string.expenses)
+        m.add(1, R.string.lock_toggle, 2, R.string.lock_toggle).apply {
+            isCheckable = true
+            isChecked = Lock.isEnabled(this@MainActivity)
+        }
+        m.add(1, R.string.theme, 3, R.string.theme)
+        m.add(1, R.string.language, 4, R.string.language)
+        m.add(2, R.string.backup, 5, R.string.backup)
+        m.add(2, R.string.restore, 6, R.string.restore)
+        popup.setOnMenuItemClickListener {
+            when (it.itemId) {
+                R.string.scan_code -> scanCode()
+                R.string.expenses -> startActivity(Intent(this, ExpensesActivity::class.java))
+                R.string.lock_toggle -> toggleLock()
+                R.string.theme -> chooseTheme()
+                R.string.language -> chooseLanguage()
+                R.string.backup -> {
+                    Lock.expectingReturn = true
+                    val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                    backupLauncher.launch("ScanX-backup-$day.zip")
+                }
+                R.string.restore -> {
+                    Lock.expectingReturn = true
+                    restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed"))
+                }
+            }
+            true
+        }
+        popup.show()
     }
 
     /** Turning the lock on or off asks for the fingerprint, face or screen lock first. */
@@ -433,8 +503,196 @@ class MainActivity : LockedActivity() {
         Lock.prompt(this, getString(R.string.unlock_title)) { ok ->
             if (!ok) return@prompt
             Lock.setEnabled(this, turnOn)
-            updateLockIcon()
             toast(if (turnOn) R.string.lock_on else R.string.lock_off)
+        }
+    }
+
+    private fun chooseTheme() {
+        val labels = arrayOf(getString(R.string.theme_system), getString(R.string.theme_light), getString(R.string.theme_dark))
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.theme)
+            .setSingleChoiceItems(labels, Prefs.theme(this)) { d, which ->
+                d.dismiss()
+                Prefs.setTheme(this, which)
+            }
+            .show()
+    }
+
+    private fun chooseLanguage() {
+        val tags = arrayOf("", "en", "fr")
+        val labels = arrayOf(getString(R.string.language_system), "English", "Français")
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.language)
+            .setSingleChoiceItems(labels, tags.indexOf(Prefs.language()).coerceAtLeast(0)) { d, which ->
+                d.dismiss()
+                Prefs.setLanguage(tags[which])
+            }
+            .show()
+    }
+
+    // ---- QR and barcodes ----
+
+    private fun scanCode() {
+        try {
+            Lock.expectingReturn = true
+            com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this).startScan()
+                .addOnSuccessListener { showCode(it) }
+                .addOnFailureListener { toast(R.string.code_failed) }
+        } catch (e: Exception) {
+            toast(R.string.code_failed)
+        }
+    }
+
+    private fun showCode(code: com.google.mlkit.vision.barcode.common.Barcode) {
+        val raw = code.rawValue ?: code.displayValue ?: return
+        val url = code.url?.url ?: raw.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        val wifi = code.wifi
+        val (title, body, copyValue) = when {
+            wifi != null -> Triple(getString(R.string.code_wifi),
+                getString(R.string.code_wifi_value, wifi.ssid.orEmpty(), wifi.password.orEmpty()), wifi.password ?: raw)
+            url != null -> Triple(getString(R.string.code_link), url, url)
+            code.format in listOf(
+                com.google.mlkit.vision.barcode.common.Barcode.FORMAT_EAN_13,
+                com.google.mlkit.vision.barcode.common.Barcode.FORMAT_EAN_8,
+                com.google.mlkit.vision.barcode.common.Barcode.FORMAT_UPC_A,
+                com.google.mlkit.vision.barcode.common.Barcode.FORMAT_UPC_E
+            ) -> Triple(getString(R.string.code_product), raw, raw)
+            else -> Triple(getString(R.string.code_text), raw, raw)
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(title)
+            .setMessage(body)
+            .setNegativeButton(R.string.copy) { _, _ -> copyToClipboard(copyValue) }
+        if (url != null) {
+            dialog.setPositiveButton(R.string.open) { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (e: Exception) {
+                    toast(R.string.error_generic)
+                }
+            }
+        } else {
+            dialog.setPositiveButton(R.string.share) { _, _ ->
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, raw), null))
+            }
+        }
+        dialog.show()
+    }
+
+    // ---- Read aloud ----
+
+    /** French or English, guessed from common short words. */
+    private fun guessLocale(text: String): java.util.Locale {
+        val words = text.lowercase().split(Regex("[^\\p{L}']+"))
+        val fr = words.count { it in setOf("le", "la", "les", "des", "et", "est", "une", "du", "pour", "dans", "que", "qui", "avec") }
+        val en = words.count { it in setOf("the", "and", "is", "of", "to", "for", "with", "that", "this", "are", "you") }
+        return if (fr > en) java.util.Locale.FRENCH else if (en > fr) java.util.Locale.ENGLISH else java.util.Locale.getDefault()
+    }
+
+    private fun readAloud() {
+        val text = currentText.trim()
+        if (text.isEmpty()) {
+            toast(R.string.nothing_to_read)
+            return
+        }
+        val ready = tts
+        if (ready != null) {
+            speak(ready, text)
+            return
+        }
+        tts = android.speech.tts.TextToSpeech(this) { status ->
+            val engine = tts
+            if (status != android.speech.tts.TextToSpeech.SUCCESS || engine == null) {
+                tts = null
+                toast(R.string.tts_unavailable)
+            } else {
+                engine.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) { if (id == "last") runOnUiThread { speaking = false } }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) { runOnUiThread { speaking = false } }
+                })
+                speak(engine, text)
+            }
+        }
+    }
+
+    private fun speak(engine: android.speech.tts.TextToSpeech, text: String) {
+        val locale = guessLocale(text)
+        if (engine.setLanguage(locale) < android.speech.tts.TextToSpeech.LANG_AVAILABLE) engine.setLanguage(java.util.Locale.getDefault())
+        val max = android.speech.tts.TextToSpeech.getMaxSpeechInputLength() - 100
+        val chunks = text.split(Regex("\\n\\s*\\n")).flatMap { it.chunked(max) }.filter { it.isNotBlank() }
+        engine.stop()
+        chunks.forEachIndexed { i, chunk ->
+            val mode = if (i == 0) android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD
+            engine.speak(chunk, mode, null, if (i == chunks.size - 1) "last" else "part$i")
+        }
+        speaking = chunks.isNotEmpty()
+    }
+
+    private fun stopReading() {
+        tts?.stop()
+        speaking = false
+    }
+
+    // ---- Receipts ----
+
+    private fun addExpense() {
+        val scan = current ?: return
+        val guess = ReceiptParser.parse(currentText)
+        fun field(hint: Int, value: String, type: Int) = EditText(this).apply {
+            setHint(hint)
+            setText(value)
+            inputType = type
+        }
+        val vendor = field(R.string.vendor, guess.vendor.ifEmpty { scan.title }, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
+        val date = field(R.string.date, guess.date, InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_DATE)
+        val total = field(R.string.amount, guess.total, InputType.TYPE_CLASS_TEXT)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            listOf(vendor, date, total).forEach { addView(it, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.add_expense)
+            .setView(box)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.save, null)
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val amount = ReceiptParser.toNumber(total.text.toString())
+            if (amount == null || amount <= 0) {
+                toast(R.string.expense_invalid)
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            val e = Expense(System.currentTimeMillis(), vendor.text.toString().trim(), date.text.toString().trim(), amount, scan.id)
+            background({
+                ExpenseStore.add(this, e)
+                if (scan.folder.isEmpty()) ScanStore.setFolder(scan, getString(R.string.folder_receipts)) else scan
+            }) {
+                current = it
+                toast(R.string.expense_added)
+            }
+        }
+    }
+
+    private fun tableToCsv() {
+        val scan = current ?: return
+        background({
+            val csv = TableReader.toCsv(ScanStore.pageOcr(scan)) ?: return@background null
+            Exporter.saveCsv(this, csv, scan.title)
+        }) { file ->
+            if (file == null) {
+                toast(R.string.table_none)
+                return@background
+            }
+            Toast.makeText(this, R.string.table_saved, Toast.LENGTH_LONG).show()
+            try {
+                Lock.expectingReturn = true
+                startActivity(Intent.createChooser(Exporter.shareFileIntent(this, file, "text/csv"), null))
+            } catch (_: Exception) {
+            }
         }
     }
 

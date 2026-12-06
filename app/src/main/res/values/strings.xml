@@ -106,4 +106,61 @@
     <string name="signed">Signature added.</string>
     <string name="prev_page">Previous page</string>
     <string name="next_page">Next page</string>
+
+    <string name="folder_receipts">Receipts</string>
+    <string name="folder_school">School</string>
+    <string name="folder_contracts">Contracts</string>
+
+    <string name="settings">Settings</string>
+    <string name="expenses">Expenses</string>
+    <string name="scan_code">Scan QR or barcode</string>
+    <string name="theme">Theme</string>
+    <string name="theme_system">Follow system</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="language">Language</string>
+    <string name="language_system">Follow system</string>
+    <string name="backup">Back up all scans</string>
+    <string name="restore">Restore a backup</string>
+    <string name="backup_working">Creating backup…</string>
+    <string name="backup_done">Backup saved.</string>
+    <string name="restore_working">Restoring…</string>
+    <plurals name="restored">
+        <item quantity="one">Restored %1$d scan.</item>
+        <item quantity="other">Restored %1$d scans.</item>
+    </plurals>
+    <string name="restore_invalid">This file isn\'t a ScanX backup.</string>
+
+    <string name="add_expense">Add to expenses</string>
+    <string name="vendor">Vendor</string>
+    <string name="date">Date</string>
+    <string name="amount">Total</string>
+    <string name="expense_added">Added to expenses.</string>
+    <string name="expense_invalid">Enter a total, like 12.50.</string>
+    <string name="expenses_empty">No expenses yet. Open a receipt scan and choose Add to expenses.</string>
+    <string name="expenses_total">%1$s total · %2$s</string>
+    <plurals name="expense_count">
+        <item quantity="one">%1$d receipt</item>
+        <item quantity="other">%1$d receipts</item>
+    </plurals>
+    <string name="export_csv">Export CSV</string>
+    <string name="csv_saved">CSV saved to Downloads.</string>
+    <string name="delete_expense">Delete this expense?</string>
+
+    <string name="table_csv">Table to spreadsheet (beta)</string>
+    <string name="table_none">No table found on these pages.</string>
+    <string name="table_saved">Spreadsheet saved to Downloads. Check it: table reading is experimental.</string>
+
+    <string name="read_aloud">Read aloud</string>
+    <string name="stop_reading">Stop reading</string>
+    <string name="tts_unavailable">Read aloud isn\'t available on this phone.</string>
+    <string name="nothing_to_read">There\'s no text to read.</string>
+
+    <string name="code_link">Link</string>
+    <string name="code_wifi">Wi‑Fi network</string>
+    <string name="code_text">Text</string>
+    <string name="code_product">Product code</string>
+    <string name="code_wifi_value">Network: %1$s\nPassword: %2$s</string>
+    <string name="open">Open</string>
+    <string name="code_failed">Couldn\'t start the code scanner. Make sure Google Play services is up to date.</string>
 </resources>

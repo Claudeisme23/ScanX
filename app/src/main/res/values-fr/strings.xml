@@ -1,0 +1,164 @@
+<resources>
+    <string name="scan">Scanner un document</string>
+    <string name="scan_again">Scanner à nouveau</string>
+    <string name="scan_complete">Scan terminé</string>
+    <string name="back">Retour</string>
+    <string name="more">Plus d\'options</string>
+    <string name="history">Historique</string>
+    <string name="history_empty">Aucun scan pour l\'instant. Vos scans apparaîtront ici.</string>
+    <string name="save">Enregistrer</string>
+    <string name="share">Partager</string>
+    <string name="copy">Copier</string>
+    <string name="copy_text">Copier le texte</string>
+    <string name="recognized_text">Texte reconnu</string>
+    <string name="text_hint">Aucun texte trouvé. Vous pouvez écrire ici.</string>
+    <string name="preview_desc">Première page de votre scan</string>
+    <string name="ready">Prêt à scanner</string>
+    <string name="ready_detail">Les pages deviennent des PDF consultables</string>
+    <string name="reading">Lecture du texte…</string>
+    <string name="text_found">Texte consultable</string>
+    <string name="no_text">Aucun texte trouvé</string>
+    <string name="saved">Enregistré dans Téléchargements.</string>
+    <string name="copied">Texte copié.</string>
+    <string name="pdf_copied">PDF copié. Collez-le dans une discussion ou un e-mail.</string>
+    <string name="error">Un problème est survenu. Vérifiez que les services Google Play sont à jour.</string>
+    <string name="error_generic">Un problème est survenu. Veuillez réessayer.</string>
+
+    <string name="export_images">Enregistrer les pages en images</string>
+    <string name="share_images">Partager les pages en images</string>
+    <string name="export_word">Exporter en Word</string>
+    <string name="translate">Traduire</string>
+    <string name="protect">Protéger par mot de passe</string>
+    <string name="images_saved">Enregistré dans Images/ScanX.</string>
+    <string name="word_saved">Fichier Word enregistré dans Téléchargements.</string>
+
+    <string name="translate_fr_en">Français → Anglais</string>
+    <string name="translate_en_fr">Anglais → Français</string>
+    <string name="translate_downloading">Téléchargement du modèle de langue. Wi‑Fi recommandé.</string>
+    <string name="translating">Traduction…</string>
+    <string name="translate_failed">La traduction n\'est pas disponible pour le moment. Vérifiez votre connexion et les services Google Play.</string>
+    <string name="translation">Traduction</string>
+    <string name="replace_text">Remplacer le texte</string>
+    <string name="nothing_to_translate">Il n\'y a aucun texte à traduire.</string>
+
+    <string name="protect_hint">Mot de passe</string>
+    <string name="protect_confirm_hint">Confirmer le mot de passe</string>
+    <string name="protect_note">Une copie protégée est enregistrée dans Téléchargements. L\'original reste non protégé.</string>
+    <string name="protect_action">Protéger</string>
+    <string name="protect_mismatch">Les mots de passe ne correspondent pas ou font moins de 4 caractères.</string>
+    <string name="protect_working">Chiffrement…</string>
+    <string name="protected_saved">PDF protégé enregistré dans Téléchargements.</string>
+
+    <string name="rename">Renommer</string>
+    <string name="delete">Supprimer</string>
+    <string name="delete_confirm">Supprimer ce scan ? Cette action est définitive.</string>
+    <string name="cancel">Annuler</string>
+    <string name="ok">OK</string>
+    <string name="default_title">Scan %1$s</string>
+    <plurals name="pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <string name="unlock_title">Déverrouiller ScanX</string>
+    <string name="lock_on">Verrouillage activé.</string>
+    <string name="lock_off">Verrouillage désactivé.</string>
+    <string name="lock_unavailable">Configurez d\'abord une empreinte, un visage ou un verrouillage d\'écran dans les paramètres du téléphone.</string>
+    <string name="lock_toggle">Verrouillage de l\'app</string>
+
+    <string name="search_hint">Rechercher scans et texte</string>
+    <string name="no_results">Aucun scan ne correspond.</string>
+    <string name="all">Tous</string>
+    <string name="move_to_folder">Déplacer vers un dossier</string>
+    <string name="new_folder">Nouveau dossier…</string>
+    <string name="no_folder">Aucun dossier</string>
+    <string name="folder_name">Nom du dossier</string>
+    <string name="merge_count">Fusionner %1$d</string>
+    <string name="merged">Fusionné en un nouveau scan.</string>
+    <string name="merge_need_two">Sélectionnez au moins deux scans à fusionner.</string>
+    <string name="selected_count">%1$d sélectionné(s)</string>
+
+    <string name="share_size">Partager en</string>
+    <string name="size_original">Original · %1$s</string>
+    <string name="size_medium">Moyen · pour les messageries</string>
+    <string name="size_small">Petit · pour les connexions lentes</string>
+    <string name="preparing">Préparation…</string>
+
+    <string name="manage_pages">Gérer les pages</string>
+    <string name="pages_title">Pages</string>
+    <string name="rotate">Pivoter</string>
+    <string name="extract">Extraire</string>
+    <string name="done">Terminé</string>
+    <string name="extracted">Pages sélectionnées enregistrées comme nouveau scan.</string>
+    <string name="keep_one_page">Un scan doit garder au moins une page.</string>
+    <string name="select_pages_hint">Glissez pour réordonner. Touchez pour sélectionner.</string>
+    <string name="saving">Enregistrement…</string>
+
+    <string name="sign">Signer</string>
+    <string name="draw_signature">Dessinez votre signature</string>
+    <string name="clear">Effacer</string>
+    <string name="use_signature">Utiliser la signature</string>
+    <string name="redraw">Redessiner</string>
+    <string name="place_signature">Placer la signature</string>
+    <string name="place_hint">Glissez pour déplacer. Pincez pour redimensionner.</string>
+    <string name="page_of">Page %1$d sur %2$d</string>
+    <string name="signed">Signature ajoutée.</string>
+    <string name="prev_page">Page précédente</string>
+    <string name="next_page">Page suivante</string>
+
+    <string name="folder_receipts">Reçus</string>
+    <string name="folder_school">École</string>
+    <string name="folder_contracts">Contrats</string>
+
+    <string name="settings">Paramètres</string>
+    <string name="expenses">Dépenses</string>
+    <string name="scan_code">Scanner un QR ou code-barres</string>
+    <string name="theme">Thème</string>
+    <string name="theme_system">Comme le système</string>
+    <string name="theme_light">Clair</string>
+    <string name="theme_dark">Sombre</string>
+    <string name="language">Langue</string>
+    <string name="language_system">Comme le système</string>
+    <string name="backup">Sauvegarder tous les scans</string>
+    <string name="restore">Restaurer une sauvegarde</string>
+    <string name="backup_working">Création de la sauvegarde…</string>
+    <string name="backup_done">Sauvegarde enregistrée.</string>
+    <string name="restore_working">Restauration…</string>
+    <plurals name="restored">
+        <item quantity="one">%1$d scan restauré.</item>
+        <item quantity="other">%1$d scans restaurés.</item>
+    </plurals>
+    <string name="restore_invalid">Ce fichier n\'est pas une sauvegarde ScanX.</string>
+
+    <string name="add_expense">Ajouter aux dépenses</string>
+    <string name="vendor">Commerçant</string>
+    <string name="date">Date</string>
+    <string name="amount">Total</string>
+    <string name="expense_added">Ajouté aux dépenses.</string>
+    <string name="expense_invalid">Saisissez un total, par exemple 12,50.</string>
+    <string name="expenses_empty">Aucune dépense. Ouvrez le scan d\'un reçu et choisissez Ajouter aux dépenses.</string>
+    <string name="expenses_total">%1$s au total · %2$s</string>
+    <plurals name="expense_count">
+        <item quantity="one">%1$d reçu</item>
+        <item quantity="other">%1$d reçus</item>
+    </plurals>
+    <string name="export_csv">Exporter en CSV</string>
+    <string name="csv_saved">CSV enregistré dans Téléchargements.</string>
+    <string name="delete_expense">Supprimer cette dépense ?</string>
+
+    <string name="table_csv">Tableau vers tableur (bêta)</string>
+    <string name="table_none">Aucun tableau trouvé sur ces pages.</string>
+    <string name="table_saved">Tableur enregistré dans Téléchargements. Vérifiez-le : la lecture des tableaux est expérimentale.</string>
+
+    <string name="read_aloud">Lire à voix haute</string>
+    <string name="stop_reading">Arrêter la lecture</string>
+    <string name="tts_unavailable">La lecture à voix haute n\'est pas disponible sur ce téléphone.</string>
+    <string name="nothing_to_read">Il n\'y a aucun texte à lire.</string>
+
+    <string name="code_link">Lien</string>
+    <string name="code_wifi">Réseau Wi‑Fi</string>
+    <string name="code_text">Texte</string>
+    <string name="code_product">Code produit</string>
+    <string name="code_wifi_value">Réseau : %1$s\nMot de passe : %2$s</string>
+    <string name="open">Ouvrir</string>
+    <string name="code_failed">Impossible de lancer le scanner de codes. Vérifiez que les services Google Play sont à jour.</string>
+</resources>

@@ -23,7 +23,7 @@ object Exporter {
 
     /** A file-name-safe version of the scan title. */
     fun safeName(title: String): String =
-        title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().replace(' ', '_').ifEmpty { "ScanX" }.take(60)
+        title.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().replace(' ', '_').ifEmpty { "ScanX" }.take(60)
 
     private fun insertDownload(ctx: Context, name: String, mime: String, write: (OutputStream) -> Unit) {
         val values = ContentValues().apply {
@@ -64,6 +64,21 @@ object Exporter {
             resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
         }
     }
+
+    /** Writes a CSV to Downloads and keeps a copy in the cache for sharing. */
+    fun saveCsv(ctx: Context, csv: String, name: String): File {
+        val fileName = "${safeName(name)}.csv"
+        insertDownload(ctx, fileName, "text/csv") { it.write(csv.toByteArray(Charsets.UTF_8)) }
+        val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
+        return File(dir, fileName).apply { writeText(csv, Charsets.UTF_8) }
+    }
+
+    fun shareFileIntent(ctx: Context, file: File, mime: String): Intent =
+        Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uriFor(ctx, file))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
 
     fun uriFor(ctx: Context, file: File): Uri =
         FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)

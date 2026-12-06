@@ -109,6 +109,7 @@ open class LockedActivity : AppCompatActivity() {
 class ScanXApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        Prefs.applyTheme(Prefs.theme(this))
         Lock.install(this)
     }
 }
