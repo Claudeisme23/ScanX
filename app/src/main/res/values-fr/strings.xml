@@ -332,4 +332,5 @@
     <string name="fmt_html">Page web (.html)</string>
     <string name="fmt_html_images">Page web avec les images des pages</string>
     <string name="fmt_docx">Word (.docx)</string>
+    <string name="fmt_xlsx">Excel (.xlsx), expérimental</string>
 </resources>

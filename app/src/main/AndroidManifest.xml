@@ -25,6 +25,7 @@
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="text/html" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
             </intent-filter>
             <!-- "Open with ScanX" from a file manager -->
             <intent-filter android:label="@string/open_file">
@@ -34,6 +35,7 @@
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="text/html" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
             </intent-filter>
         </activity>
         <service

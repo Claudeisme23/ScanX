@@ -1045,7 +1045,7 @@ class MainActivity : LockedActivity() {
 
     /**
      * Opens one file. Images (and PDFs without real text) are read with OCR as before; HTML
-     * and Word (.docx) become a scan whose pages are its text laid out on A4. A damaged file only shows a message.
+     * Word (.docx) and Excel (.xlsx, first sheet) become a scan whose pages are its text laid out on A4. A damaged file only shows a message.
      */
     private fun openDocument(uri: Uri) {
         io.execute {
@@ -1111,6 +1111,7 @@ class MainActivity : LockedActivity() {
         val options = listOf(
             R.string.fmt_pdf to DocKind.PDF,
             R.string.fmt_docx to DocKind.DOCX,
+            R.string.fmt_xlsx to DocKind.XLSX,
             R.string.fmt_html to DocKind.HTML,
             R.string.fmt_html_images to DocKind.HTML
         )
@@ -1122,6 +1123,7 @@ class MainActivity : LockedActivity() {
                 val write: (java.io.OutputStream) -> Unit = when (kind) {
                     DocKind.PDF -> { out -> scan.pdf.inputStream().use { it.copyTo(out) } }
                     DocKind.DOCX -> { out -> Exporter.writeDocx(text, out) }
+                    DocKind.XLSX -> { out -> Formats.writeXlsx(Formats.splitRows(text), out) }
                     DocKind.HTML -> { out ->
                         Formats.writeHtml(text, scan.title, if (label == R.string.fmt_html_images) scan.pages else emptyList(), out)
                     }

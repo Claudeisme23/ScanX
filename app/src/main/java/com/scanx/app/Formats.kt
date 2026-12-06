@@ -19,6 +19,7 @@ enum class DocKind(val mime: String, val ext: String) {
     PDF("application/pdf", "pdf"),
     HTML("text/html", "html"),
     DOCX("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"),
+    XLSX("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"),
     IMAGE("image/*", "jpg");
 
     companion object {
@@ -49,6 +50,7 @@ object Formats {
             "pdf" -> return DocKind.PDF
             "html", "htm", "xhtml" -> return DocKind.HTML
             "docx" -> return DocKind.DOCX
+            "xlsx" -> return DocKind.XLSX
             "jpg", "jpeg", "png", "webp", "heic", "heif" -> return DocKind.IMAGE
         }
         val head = try {
@@ -70,6 +72,7 @@ object Formats {
             when (kind) {
                 DocKind.HTML -> readHtml(String(readCapped(s), Charsets.UTF_8))
                 DocKind.DOCX -> readDocx(s)
+                DocKind.XLSX -> readXlsx(s)
                 else -> null
             }
         }
@@ -97,6 +100,7 @@ object Formats {
             val names = unzip(s) { false }.keys
             when {
                 names.any { it == "word/document.xml" } -> DocKind.DOCX
+                names.any { it == "xl/workbook.xml" } -> DocKind.XLSX
                 else -> null
             }
         }
@@ -158,6 +162,203 @@ object Formats {
             ev = p.next()
         }
         return sb.toString().trimEnd()
+    }
+
+    // ---- Excel (.xlsx) ----
+
+    private const val MAX_ROWS = 5000
+    private const val MAX_COLS = 200
+
+    /**
+     * The first sheet as text: one line per row, cells separated by tabs. Cells with t="s" point
+     * into xl/sharedStrings.xml; inline and plain values are read as they are.
+     */
+    fun readXlsx(s: InputStream): String {
+        val parts = unzip(s) { it.startsWith("xl/") && it.endsWith(".xml") || it == "xl/_rels/workbook.xml.rels" }
+        val shared = parts["xl/sharedStrings.xml"]?.takeIf { it.isNotEmpty() }?.let { sharedStrings(it) }.orEmpty()
+        val sheetPath = firstSheetPath(parts)
+        val sheet = parts[sheetPath]?.takeIf { it.isNotEmpty() } ?: throw IllegalStateException("No sheet")
+
+        val rows = sortedMapOf<Int, MutableMap<Int, String>>()
+        val p = xmlParser(sheet)
+        var rowIndex = 0
+        var col = 0
+        var type = ""
+        var value = StringBuilder()
+        var inValue = false
+        var ev = p.eventType
+        while (ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+            when (ev) {
+                org.xmlpull.v1.XmlPullParser.START_TAG -> when (p.name) {
+                    "row" -> rowIndex = p.getAttributeValue(null, "r")?.toIntOrNull() ?: (rowIndex + 1)
+                    "c" -> {
+                        val ref = p.getAttributeValue(null, "r").orEmpty()
+                        col = if (ref.isNotEmpty()) columnIndex(ref) else col + 1
+                        type = p.getAttributeValue(null, "t").orEmpty()
+                        value = StringBuilder()
+                    }
+                    "v", "t" -> inValue = true
+                }
+                org.xmlpull.v1.XmlPullParser.TEXT -> if (inValue) value.append(p.text)
+                org.xmlpull.v1.XmlPullParser.END_TAG -> when (p.name) {
+                    "v", "t" -> inValue = false
+                    "c" -> {
+                        val raw = value.toString()
+                        val text = when (type) {
+                            "s" -> raw.trim().toIntOrNull()?.let { shared.getOrNull(it) }.orEmpty()
+                            "b" -> if (raw.trim() == "1") "TRUE" else "FALSE"
+                            else -> raw
+                        }
+                        if (text.isNotEmpty() && rowIndex <= MAX_ROWS && col <= MAX_COLS)
+                            rows.getOrPut(rowIndex) { mutableMapOf() }[col] = text.replace('\t', ' ').replace('\n', ' ')
+                    }
+                }
+            }
+            ev = p.next()
+        }
+        return rows.values.joinToString("\n") { cells ->
+            val last = cells.keys.maxOrNull() ?: 0
+            (1..last).joinToString("\t") { cells[it].orEmpty() }.trimEnd()
+        }.trim()
+    }
+
+    private fun sharedStrings(bytes: ByteArray): List<String> {
+        val out = mutableListOf<String>()
+        val p = xmlParser(bytes)
+        var cur: StringBuilder? = null
+        var inT = false
+        var inPhonetic = false
+        var ev = p.eventType
+        while (ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+            when (ev) {
+                org.xmlpull.v1.XmlPullParser.START_TAG -> when (p.name) {
+                    "si" -> cur = StringBuilder()
+                    "rPh" -> inPhonetic = true
+                    "t" -> inT = true
+                }
+                org.xmlpull.v1.XmlPullParser.TEXT -> if (inT && !inPhonetic) cur?.append(p.text)
+                org.xmlpull.v1.XmlPullParser.END_TAG -> when (p.name) {
+                    "t" -> inT = false
+                    "rPh" -> inPhonetic = false
+                    "si" -> { out.add(cur?.toString().orEmpty()); cur = null }
+                }
+            }
+            ev = p.next()
+        }
+        return out
+    }
+
+    /** The first sheet listed in the workbook, through its relationship; sheet1.xml when that fails. */
+    private fun firstSheetPath(parts: Map<String, ByteArray>): String {
+        try {
+            val wb = parts["xl/workbook.xml"]?.takeIf { it.isNotEmpty() } ?: throw IllegalStateException()
+            var rid: String? = null
+            val p = xmlParser(wb)
+            var ev = p.eventType
+            while (ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT && rid == null) {
+                if (ev == org.xmlpull.v1.XmlPullParser.START_TAG && p.name == "sheet") rid = p.getAttributeValue(null, "r:id")
+                ev = p.next()
+            }
+            val rels = parts["xl/_rels/workbook.xml.rels"]?.takeIf { it.isNotEmpty() } ?: throw IllegalStateException()
+            val r = xmlParser(rels)
+            ev = r.eventType
+            while (ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                if (ev == org.xmlpull.v1.XmlPullParser.START_TAG && r.name == "Relationship" && r.getAttributeValue(null, "Id") == rid) {
+                    val target = r.getAttributeValue(null, "Target").orEmpty()
+                    val path = if (target.startsWith("/")) target.drop(1) else "xl/" + target.removePrefix("./")
+                    if (parts.containsKey(path)) return path
+                }
+                ev = r.next()
+            }
+        } catch (_: Exception) {}
+        if (parts.containsKey("xl/worksheets/sheet1.xml")) return "xl/worksheets/sheet1.xml"
+        return parts.keys.filter { it.matches(Regex("xl/worksheets/sheet\\d+\\.xml")) }
+            .minByOrNull { it.filter(Char::isDigit).toIntOrNull() ?: Int.MAX_VALUE } ?: ""
+    }
+
+    /** "C12" -> 3. */
+    private fun columnIndex(ref: String): Int {
+        var n = 0
+        for (c in ref) {
+            if (!c.isLetter()) break
+            n = n * 26 + (c.uppercaseChar() - 'A' + 1)
+        }
+        return n.coerceAtLeast(1)
+    }
+
+    private fun columnName(index: Int): String {
+        var n = index
+        val sb = StringBuilder()
+        while (n > 0) {
+            val r = (n - 1) % 26
+            sb.insert(0, 'A' + r)
+            n = (n - 1) / 26
+        }
+        return sb.toString()
+    }
+
+    /** Experimental: each line is a row, split into cells on tabs or on runs of two or more spaces. */
+    fun splitRows(text: String): List<List<String>> =
+        text.lines().filter { it.isNotBlank() }.take(MAX_ROWS).map { line ->
+            (if ('\t' in line) line.split('\t') else line.trim().split(Regex(" {2,}"))).map { it.trim() }.take(MAX_COLS)
+        }
+
+    /** A minimal workbook with one sheet; inline strings, so no sharedStrings part is needed. */
+    fun writeXlsx(rows: List<List<String>>, out: OutputStream) {
+        val number = Regex("-?(0|[1-9]\\d{0,14})(\\.\\d{1,10})?") // no leading zeros, so codes like 007 stay text
+        val sheet = StringBuilder()
+        sheet.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
+        sheet.append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>")
+        rows.forEachIndexed { r, cells ->
+            sheet.append("<row r=\"${r + 1}\">")
+            cells.forEachIndexed { c, v ->
+                if (v.isEmpty()) return@forEachIndexed
+                val ref = "${columnName(c + 1)}${r + 1}"
+                if (number.matches(v)) sheet.append("<c r=\"$ref\"><v>$v</v></c>")
+                else sheet.append("<c r=\"$ref\" t=\"inlineStr\"><is><t xml:space=\"preserve\">${xmlEscape(v)}</t></is></c>")
+            }
+            sheet.append("</row>")
+        }
+        sheet.append("</sheetData></worksheet>")
+        val head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+        val parts = linkedMapOf(
+            "[Content_Types].xml" to head +
+                "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
+                "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
+                "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
+                "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" +
+                "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
+                "</Types>",
+            "_rels/.rels" to head +
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/>" +
+                "</Relationships>",
+            "xl/workbook.xml" to head +
+                "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
+                "<sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>",
+            "xl/_rels/workbook.xml.rels" to head +
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>" +
+                "</Relationships>",
+            "xl/worksheets/sheet1.xml" to sheet.toString()
+        )
+        val zip = java.util.zip.ZipOutputStream(out)
+        parts.forEach { (name, xml) ->
+            zip.putNextEntry(java.util.zip.ZipEntry(name))
+            zip.write(xml.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+        zip.finish()
+    }
+
+    private fun xmlEscape(s: String) = buildString {
+        for (c in s) when (c) {
+            '&' -> append("&amp;")
+            '<' -> append("&lt;")
+            '>' -> append("&gt;")
+            '"' -> append("&quot;")
+            else -> if (c == '\t' || c >= ' ') append(c)
+        }
     }
 
     // ---- HTML ----
