@@ -80,15 +80,20 @@ object Lock {
 open class LockedActivity : AppCompatActivity() {
     private var prompting = false
 
+    /** Called each time the screen starts and is free to use (unlocked, or no lock set). */
+    protected open fun onUnlocked() {}
+
     override fun onStart() {
         super.onStart()
         val content = findViewById<View>(android.R.id.content)
         if (!Lock.isEnabled(this) || !Lock.locked) {
             content.visibility = View.VISIBLE
+            onUnlocked()
             return
         }
         if (!Lock.canUse(this)) { // lock was removed from the phone: don't trap the user out
             Lock.unlocked()
+            onUnlocked()
             return
         }
         content.visibility = View.INVISIBLE
@@ -99,6 +104,7 @@ open class LockedActivity : AppCompatActivity() {
             if (ok) {
                 Lock.unlocked()
                 content.visibility = View.VISIBLE
+                onUnlocked()
             } else {
                 finishAffinity()
             }
@@ -112,5 +118,7 @@ class ScanXApp : Application() {
         Prefs.applyTheme(Prefs.theme(this))
         Ocr.mode = Prefs.ocrMode(this)
         Lock.install(this)
+        Feedback.install(this)
+        Thread { try { Trash.purgeExpired(this) } catch (_: Exception) {} }.start()
     }
 }

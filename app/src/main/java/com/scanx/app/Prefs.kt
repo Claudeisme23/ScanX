@@ -44,4 +44,28 @@ object Prefs {
     fun setLanguage(tag: String) = AppCompatDelegate.setApplicationLocales(
         if (tag.isEmpty()) LocaleListCompat.getEmptyLocaleList() else LocaleListCompat.forLanguageTags(tag)
     )
+
+    // ---- Quick send, amount currency, word lookup language ----
+
+    private fun sp(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    const val SEND_EMAIL = "email"
+    const val SEND_WHATSAPP = "whatsapp"
+
+    /** (kind, address or number); the address is "" until it is set up. */
+    fun quickSend(ctx: Context): Pair<String, String> =
+        sp(ctx).getString("qs_kind", SEND_EMAIL).orEmpty() to sp(ctx).getString("qs_to", "").orEmpty()
+
+    fun setQuickSend(ctx: Context, kind: String, to: String) =
+        sp(ctx).edit().putString("qs_kind", kind).putString("qs_to", to).apply()
+
+    /** "" = the currency written on the scan. */
+    fun currency(ctx: Context) = sp(ctx).getString("currency", "").orEmpty()
+
+    fun setCurrency(ctx: Context, c: String) = sp(ctx).edit().putString("currency", c).apply()
+
+    /** Language words are looked up into; "" = the app's language. */
+    fun lookupTarget(ctx: Context) = sp(ctx).getString("lookup_to", "").orEmpty()
+
+    fun setLookupTarget(ctx: Context, tag: String) = sp(ctx).edit().putString("lookup_to", tag).apply()
 }

@@ -73,6 +73,13 @@ object Exporter {
         return File(dir, fileName).apply { writeText(csv, Charsets.UTF_8) }
     }
 
+    /** Writes a text file to Downloads and keeps a copy in the cache for sharing. */
+    fun saveTextFile(ctx: Context, content: String, fileName: String, mime: String): File {
+        insertDownload(ctx, fileName, mime) { it.write(content.toByteArray(Charsets.UTF_8)) }
+        val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
+        return File(dir, fileName).apply { writeText(content, Charsets.UTF_8) }
+    }
+
     fun shareFileIntent(ctx: Context, file: File, mime: String): Intent =
         Intent(Intent.ACTION_SEND).apply {
             type = mime

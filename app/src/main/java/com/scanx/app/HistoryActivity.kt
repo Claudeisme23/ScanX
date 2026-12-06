@@ -34,7 +34,8 @@ class HistoryActivity : LockedActivity() {
     }
 
     private class Entry(val scan: Scan, val text: String) {
-        val haystack = (scan.title + "\n" + text).lowercase(Locale.getDefault())
+        // Vault scans are found by title only, so their text never shows in search.
+        val haystack = (if (scan.vault) scan.title else scan.title + "\n" + text).lowercase(Locale.getDefault())
     }
 
     private val io = Executors.newSingleThreadExecutor()
@@ -51,6 +52,7 @@ class HistoryActivity : LockedActivity() {
     private lateinit var folders: ChipGroup
     private lateinit var selectionBar: View
     private lateinit var mergeBtn: Button
+    private lateinit var compareBtn: Button
     private val dp get() = resources.displayMetrics.density
 
     private val exitSelection = object : OnBackPressedCallback(false) {
@@ -66,6 +68,8 @@ class HistoryActivity : LockedActivity() {
         folders = findViewById(R.id.folders)
         selectionBar = findViewById(R.id.selectionBar)
         mergeBtn = findViewById(R.id.mergeBtn)
+        compareBtn = findViewById(R.id.compareBtn)
+        compareBtn.setOnClickListener { compare() }
         onBackPressedDispatcher.addCallback(this, exitSelection)
 
         findViewById<Button>(R.id.backBtn).setOnClickListener { finish() }
@@ -147,7 +151,7 @@ class HistoryActivity : LockedActivity() {
 
     /** A short piece of the text around the search match. */
     private fun snippet(e: Entry): String? {
-        if (query.isEmpty()) return null
+        if (query.isEmpty() || e.scan.vault) return null
         val lower = e.text.lowercase(Locale.getDefault())
         val at = lower.indexOf(query)
         if (at < 0) return null
@@ -179,6 +183,7 @@ class HistoryActivity : LockedActivity() {
         mergeBtn.text = getString(R.string.merge_count, n)
         mergeBtn.isEnabled = n >= 2
         mergeBtn.alpha = if (n >= 2) 1f else 0.5f
+        compareBtn.visibility = if (n == 2) View.VISIBLE else View.GONE
     }
 
     /** Joins the selected scans, in the order they were tapped, into one new scan. */
@@ -188,6 +193,10 @@ class HistoryActivity : LockedActivity() {
             return
         }
         val chosen = selection.mapNotNull { id -> all.firstOrNull { it.scan.id == id } }
+        unlockVault(chosen.map { it.scan }) { doMerge(chosen) }
+    }
+
+    private fun doMerge(chosen: List<Entry>) {
         mergeBtn.isEnabled = false
         background({
             val pages = chosen.flatMap { e -> e.scan.pages.map { it to Ocr.forPage(it) } }
@@ -202,21 +211,106 @@ class HistoryActivity : LockedActivity() {
 
     // ---- Item actions ----
 
+    /** Vault scans ask for the fingerprint, face or screen lock every time. */
+    private fun unlockVault(scans: List<Scan>, then: () -> Unit) {
+        if (scans.none { it.vault }) return then()
+        if (!Lock.canUse(this)) {
+            Toast.makeText(this, R.string.lock_unavailable, Toast.LENGTH_LONG).show()
+            return
+        }
+        Lock.prompt(this, getString(R.string.vault_unlock)) { ok -> if (ok) then() }
+    }
+
+    private fun toggleVault(scan: Scan) {
+        if (!Lock.canUse(this)) {
+            Toast.makeText(this, R.string.lock_unavailable, Toast.LENGTH_LONG).show()
+            return
+        }
+        Lock.prompt(this, getString(R.string.vault_unlock)) { ok ->
+            if (!ok) return@prompt
+            background({ ScanStore.setVault(scan, !scan.vault) }) {
+                Toast.makeText(this, if (it.vault) R.string.vault_added else R.string.vault_removed, Toast.LENGTH_SHORT).show()
+                thumbs.evictAll()
+                load()
+            }
+        }
+    }
+
+    // ---- Compare two scans ----
+
+    private fun compare() {
+        val chosen = selection.mapNotNull { id -> all.firstOrNull { it.scan.id == id } }.sortedBy { it.scan.date }
+        if (chosen.size != 2) return
+        unlockVault(chosen.map { it.scan }) {
+            background({ Diff.lines(chosen[0].text, chosen[1].text) }) { diff -> showDiff(chosen[0].scan, chosen[1].scan, diff) }
+        }
+    }
+
+    private fun showDiff(older: Scan, newer: Scan, diff: List<Diff.Line>) {
+        val changes = diff.count { it.op != ' ' }
+        if (changes == 0) {
+            Toast.makeText(this, R.string.compare_same, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val add = getColor(R.color.diff_add)
+        val del = getColor(R.color.diff_del)
+        val muted = getColor(R.color.ink_muted)
+        val sb = android.text.SpannableStringBuilder()
+        diff.forEach { line ->
+            val start = sb.length
+            sb.append(when (line.op) { '+' -> "+ "; '-' -> "− "; else -> "  " }).append(line.text).append('\n')
+            val end = sb.length
+            when (line.op) {
+                '+' -> sb.setSpan(android.text.style.ForegroundColorSpan(add), start, end, 0)
+                '-' -> {
+                    sb.setSpan(android.text.style.ForegroundColorSpan(del), start, end, 0)
+                    sb.setSpan(android.text.style.StrikethroughSpan(), start + 2, end - 1, 0)
+                }
+                else -> sb.setSpan(android.text.style.ForegroundColorSpan(muted), start, end, 0)
+            }
+        }
+        val view = TextView(this).apply {
+            text = sb
+            textSize = 14f
+            setTextIsSelectable(true)
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(resources.getQuantityString(R.plurals.compare_changes, changes, changes))
+            .setMessage(getString(R.string.compare_legend, older.title, newer.title))
+            .setView(android.widget.ScrollView(this).apply { addView(view) })
+            .setPositiveButton(R.string.ok, null)
+            .show()
+    }
+
     private fun open(scan: Scan) {
+        if (scan.vault) {
+            unlockVault(listOf(scan)) { finishWith(scan) }
+            return
+        }
+        finishWith(scan)
+    }
+
+    private fun finishWith(scan: Scan) {
         setResult(RESULT_OK, Intent().putExtra(EXTRA_OPEN_ID, scan.id))
         finish()
     }
 
     private fun showMenu(anchor: View, scan: Scan) {
+        if (scan.vault) unlockVault(listOf(scan)) { showMenuNow(anchor, scan) } else showMenuNow(anchor, scan)
+    }
+
+    private fun showMenuNow(anchor: View, scan: Scan) {
         val popup = PopupMenu(this, anchor)
-        listOf(R.string.rename, R.string.move_to_folder, R.string.share, R.string.delete)
-            .forEachIndexed { i, res -> popup.menu.add(0, res, i, res) }
+        listOf(R.string.rename, R.string.move_to_folder, R.string.vault_add, R.string.share, R.string.delete)
+            .forEachIndexed { i, res -> popup.menu.add(0, res, i, if (res == R.string.vault_add && scan.vault) R.string.vault_remove else res) }
         popup.setOnMenuItemClickListener {
             when (it.itemId) {
                 R.string.rename -> promptText(R.string.rename, scan.title) { t ->
                     background({ ScanStore.rename(scan, t) }) { load() }
                 }
                 R.string.move_to_folder -> chooseFolder(scan)
+                R.string.vault_add -> toggleVault(scan)
                 R.string.share -> share(scan)
                 R.string.delete -> confirmDelete(scan)
             }
@@ -224,7 +318,7 @@ class HistoryActivity : LockedActivity() {
         }
         try {
             val icons = mapOf(R.string.rename to R.drawable.m_rename, R.string.move_to_folder to R.drawable.m_folder,
-                R.string.share to R.drawable.m_share, R.string.delete to R.drawable.m_trash)
+                R.string.vault_add to R.drawable.m_vault, R.string.share to R.drawable.m_share, R.string.delete to R.drawable.m_trash)
             val tint = android.content.res.ColorStateList.valueOf(getColor(R.color.ink))
             for (i in 0 until popup.menu.size()) {
                 val item = popup.menu.getItem(i)
@@ -281,9 +375,14 @@ class HistoryActivity : LockedActivity() {
             .setMessage(R.string.delete_confirm)
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.delete) { _, _ ->
-                background({ ScanStore.delete(scan) }) {
-                    thumbs.remove(scan.id)
+                background({ ScanStore.delete(this, scan) }) {
                     load()
+                    com.google.android.material.snackbar.Snackbar
+                        .make(findViewById(android.R.id.content), R.string.moved_to_trash, 6000)
+                        .setAction(R.string.undo) {
+                            background({ Trash.list(this).firstOrNull { it.scan.id == scan.id }?.let { Trash.restore(this, it.scan) } }) { load() }
+                        }
+                        .show()
                 }
             }
             .show()
@@ -292,6 +391,14 @@ class HistoryActivity : LockedActivity() {
     private fun thumbFor(scan: Scan, target: ImageView) {
         val key = scan.id + ":" + (scan.pages.firstOrNull()?.lastModified() ?: 0)
         target.tag = key
+        if (scan.vault) {
+            target.scaleType = ImageView.ScaleType.CENTER
+            target.imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.ink_muted))
+            target.setImageResource(R.drawable.m_vault)
+            return
+        }
+        target.scaleType = ImageView.ScaleType.CENTER_CROP
+        target.imageTintList = null
         thumbs.get(key)?.let { target.setImageBitmap(it); return }
         target.setImageDrawable(null)
         io.execute {
@@ -335,6 +442,7 @@ class HistoryActivity : LockedActivity() {
             val pages = resources.getQuantityString(R.plurals.pages, scan.pageCount, scan.pageCount)
             var meta = getString(R.string.page_tag, date, pages)
             if (scan.folder.isNotEmpty() && folder.isEmpty()) meta = getString(R.string.page_tag, meta, scan.folder)
+            if (scan.vault) meta = getString(R.string.page_tag, getString(R.string.vault), meta)
             holder.meta.text = snippet(entry) ?: meta
             thumbFor(scan, holder.thumb)
 

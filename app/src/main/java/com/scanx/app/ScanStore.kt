@@ -14,7 +14,8 @@ data class Scan(
     val date: Long,
     val pageCount: Int,
     val folder: String,
-    val dir: File
+    val dir: File,
+    val vault: Boolean = false
 ) {
     val pdf get() = File(dir, "scan.pdf")
     val textFile get() = File(dir, "text.txt")
@@ -54,22 +55,22 @@ object ScanStore {
         return "$head · $day"
     }
 
-    fun writeMeta(dir: File, title: String, date: Long, pageCount: Int, folder: String) {
+    fun writeMeta(dir: File, title: String, date: Long, pageCount: Int, folder: String, vault: Boolean = false) {
         val json = JSONObject().put("title", title).put("date", date)
-            .put("pageCount", pageCount).put("folder", folder)
+            .put("pageCount", pageCount).put("folder", folder).put("vault", vault)
         val tmp = File(dir, "meta.tmp")
         tmp.writeText(json.toString())
         tmp.renameTo(File(dir, "meta.json"))
     }
 
-    private fun writeMeta(scan: Scan) = writeMeta(scan.dir, scan.title, scan.date, scan.pageCount, scan.folder)
+    private fun writeMeta(scan: Scan) = writeMeta(scan.dir, scan.title, scan.date, scan.pageCount, scan.folder, scan.vault)
 
     fun get(ctx: Context, id: String): Scan? = read(File(root(ctx), id))
 
-    private fun read(dir: File): Scan? = try {
+    fun read(dir: File): Scan? = try {
         val json = JSONObject(File(dir, "meta.json").readText())
         Scan(dir.name, json.getString("title"), json.getLong("date"), json.getInt("pageCount"),
-            json.optString("folder", ""), dir)
+            json.optString("folder", ""), dir, json.optBoolean("vault", false))
     } catch (e: Exception) {
         null
     }
@@ -95,9 +96,10 @@ object ScanStore {
 
     fun setFolder(scan: Scan, folder: String) = scan.copy(folder = folder).also { writeMeta(it) }
 
-    fun delete(scan: Scan) {
-        scan.dir.deleteRecursively()
-    }
+    /** Moves the scan to the recycle bin, where it stays for 30 days. */
+    fun delete(ctx: Context, scan: Scan) = Trash.move(ctx, scan)
+
+    fun setVault(scan: Scan, on: Boolean) = scan.copy(vault = on).also { writeMeta(it) }
 
     fun pageOcr(scan: Scan): List<PageOcr> = scan.pages.map { Ocr.forPage(it) }
 

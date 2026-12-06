@@ -47,6 +47,13 @@ import kotlin.concurrent.thread
 
 class MainActivity : LockedActivity() {
 
+    companion object {
+        /** Sent by the Quick Settings tile: open straight into the scanner. */
+        const val ACTION_SCAN = "com.scanx.app.action.SCAN"
+    }
+
+    private var pendingScan = false
+
     /** The scan on screen, and its text as edited. Copy, Share, Save and every export use [currentText]. */
     private var current: Scan? = null
     private var currentText: String = ""
@@ -184,7 +191,35 @@ class MainActivity : LockedActivity() {
         if (savedInstanceState == null) {
             listOf(logo, findViewById(R.id.title), status, detail, scanBtn).forEach { it.alpha = 0f }
             logo.post { playIntro() }
+            val plainLaunch = intent?.action == null || intent?.action == Intent.ACTION_MAIN
             handleShared(intent)
+            if (plainLaunch) logo.postDelayed({ firstRunExtras() }, 1300)
+        }
+        setupLookup()
+    }
+
+    override fun onUnlocked() {
+        if (pendingScan) {
+            pendingScan = false
+            logo.post { startScan() }
+        }
+    }
+
+    /** The tour on first launch; after a crash, an offer to send a report. */
+    private fun firstRunExtras() {
+        if (isFinishing || result.visibility == View.VISIBLE) return
+        if (!Tour.isDone(this)) {
+            Tour.show(this)
+            return
+        }
+        background({ Feedback.takeNewCrash(this) }) { crashed ->
+            if (!crashed) return@background
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.crash_title)
+                .setMessage(R.string.crash_message)
+                .setNegativeButton(R.string.not_now, null)
+                .setPositiveButton(R.string.feedback_send) { _, _ -> sendFeedback() }
+                .show()
         }
     }
 
@@ -202,6 +237,13 @@ class MainActivity : LockedActivity() {
     /** Images or PDFs sent to ScanX from another app's Share menu. */
     private fun handleShared(intent: Intent?) {
         intent ?: return
+        if (intent.action == ACTION_SCAN) {
+            intent.action = null
+            pendingScan = true
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                (!Lock.isEnabled(this) || !Lock.locked)) onUnlocked()
+            return
+        }
         val uris: List<Uri> = when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(
                 if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -455,14 +497,24 @@ class MainActivity : LockedActivity() {
         val popup = PopupMenu(this, anchor)
         val items = listOf(
             if (speaking) R.string.stop_reading else R.string.read_aloud,
+            R.string.quick_send, R.string.smart_details, R.string.amounts, R.string.find_replace, R.string.redact,
             R.string.manage_pages, R.string.annotate, R.string.filters, R.string.sign, R.string.translate,
             R.string.add_expense, R.string.save_contact, R.string.watermark,
             R.string.export_word, R.string.table_csv, R.string.export_images, R.string.share_images,
             R.string.protect, R.string.move_to_folder, R.string.rename
         )
-        items.forEachIndexed { i, res -> popup.menu.add(0, res, i, res) }
+        val sendTo = Prefs.quickSend(this).second
+        items.forEachIndexed { i, res ->
+            val label = if (res == R.string.quick_send && sendTo.isNotEmpty()) getString(R.string.quick_send_to, sendTo) else getString(res)
+            popup.menu.add(0, res, i, label)
+        }
         popup.setOnMenuItemClickListener {
             when (it.itemId) {
+                R.string.quick_send -> quickSend()
+                R.string.smart_details -> showDetails()
+                R.string.amounts -> showAmounts()
+                R.string.find_replace -> findReplace()
+                R.string.redact -> redact()
                 R.string.export_images -> saveImages()
                 R.string.share_images -> shareImages()
                 R.string.export_word -> exportWord()
@@ -517,7 +569,13 @@ class MainActivity : LockedActivity() {
         R.string.watermark to R.drawable.m_watermark, R.string.export_word to R.drawable.m_doc,
         R.string.table_csv to R.drawable.m_table, R.string.export_images to R.drawable.m_image,
         R.string.share_images to R.drawable.m_share, R.string.protect to R.drawable.m_lock,
-        R.string.move_to_folder to R.drawable.m_folder, R.string.rename to R.drawable.m_rename
+        R.string.move_to_folder to R.drawable.m_folder, R.string.rename to R.drawable.m_rename,
+        R.string.trash to R.drawable.m_trash, R.string.vocabulary to R.drawable.m_book,
+        R.string.quick_send to R.drawable.m_send, R.string.quick_send_setup to R.drawable.m_send,
+        R.string.storage to R.drawable.m_storage, R.string.add_tile to R.drawable.m_tile,
+        R.string.feedback to R.drawable.m_feedback, R.string.tour to R.drawable.m_info,
+        R.string.smart_details to R.drawable.m_link, R.string.amounts to R.drawable.m_sum,
+        R.string.find_replace to R.drawable.m_replace, R.string.redact to R.drawable.m_redact
     )
 
     private fun withIcons(popup: PopupMenu) {
@@ -542,6 +600,8 @@ class MainActivity : LockedActivity() {
         m.add(0, R.string.scan_business_card, 0, R.string.scan_business_card)
         m.add(0, R.string.scan_code, 0, R.string.scan_code)
         m.add(0, R.string.expenses, 1, R.string.expenses)
+        m.add(0, R.string.vocabulary, 1, R.string.vocabulary)
+        m.add(0, R.string.trash, 1, R.string.trash)
         m.add(1, R.string.ocr_language, 2, R.string.ocr_language)
         m.add(1, R.string.lock_toggle, 2, R.string.lock_toggle).apply {
             isCheckable = true
@@ -549,8 +609,13 @@ class MainActivity : LockedActivity() {
         }
         m.add(1, R.string.theme, 3, R.string.theme)
         m.add(1, R.string.language, 4, R.string.language)
+        m.add(1, R.string.quick_send_setup, 4, R.string.quick_send_setup)
+        if (android.os.Build.VERSION.SDK_INT >= 33) m.add(1, R.string.add_tile, 4, R.string.add_tile)
         m.add(2, R.string.backup, 5, R.string.backup)
         m.add(2, R.string.restore, 6, R.string.restore)
+        m.add(2, R.string.storage, 6, R.string.storage)
+        m.add(3, R.string.feedback, 7, R.string.feedback)
+        m.add(3, R.string.tour, 7, R.string.tour)
         popup.setOnMenuItemClickListener {
             when (it.itemId) {
                 R.string.scan_code -> scanCode()
@@ -562,6 +627,13 @@ class MainActivity : LockedActivity() {
                 R.string.lock_toggle -> toggleLock()
                 R.string.theme -> chooseTheme()
                 R.string.language -> chooseLanguage()
+                R.string.vocabulary -> showVocabulary()
+                R.string.trash -> showTrash()
+                R.string.quick_send_setup -> setupQuickSend(null)
+                R.string.add_tile -> addTile()
+                R.string.storage -> showStorage()
+                R.string.feedback -> sendFeedback()
+                R.string.tour -> Tour.show(this)
                 R.string.backup -> {
                     Lock.expectingReturn = true
                     val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
@@ -733,6 +805,8 @@ class MainActivity : LockedActivity() {
                     .make(findViewById(android.R.id.content), R.string.receipt_detected, 8000)
                     .setAction(R.string.add_expense) { addExpense() }
                     .show()
+            } else {
+                offerDate(text)
             }
         }
     }
@@ -933,11 +1007,15 @@ class MainActivity : LockedActivity() {
     }
 
     /** A small dialog with one text field; calls [onOk] with non-blank input. */
-    private fun promptText(titleRes: Int, initial: String, onOk: (String) -> Unit) {
+    private fun promptText(
+        titleRes: Int, initial: String,
+        type: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
+        onOk: (String) -> Unit
+    ) {
         val input = EditText(this).apply {
             setText(initial)
             setSelectAllOnFocus(true)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            inputType = type
         }
         val box = LinearLayout(this).apply {
             setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
@@ -1095,6 +1173,582 @@ class MainActivity : LockedActivity() {
             background({ Exporter.saveProtectedPdf(this, scan.pdf, scan.title, pw) }) {
                 toast(R.string.protected_saved)
             }
+        }
+    }
+
+    // ---- Recycle bin ----
+
+    private fun showTrash() {
+        background({
+            Trash.purgeExpired(this)
+            Trash.list(this)
+        }) { items ->
+            if (items.isEmpty()) {
+                toast(R.string.trash_empty)
+                return@background
+            }
+            val labels = items.map {
+                getString(R.string.page_tag, it.scan.title, resources.getQuantityString(R.plurals.days_left, it.daysLeft, it.daysLeft))
+            }.toTypedArray()
+            val checked = BooleanArray(items.size)
+            val dialog = MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.trash)
+                .setMultiChoiceItems(labels, checked) { _, which, on -> checked[which] = on }
+                .setNegativeButton(R.string.cancel, null)
+                .setNeutralButton(R.string.delete_forever, null)
+                .setPositiveButton(R.string.restore_selected, null)
+                .show()
+            fun chosen() = items.filterIndexed { i, _ -> checked[i] }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val pick = chosen()
+                if (pick.isEmpty()) {
+                    toast(R.string.select_some)
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                background({ pick.mapNotNull { Trash.restore(this, it.scan) }.size }) { n ->
+                    Toast.makeText(this, resources.getQuantityString(R.plurals.restored, n, n), Toast.LENGTH_SHORT).show()
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val pick = chosen().ifEmpty { items }
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(resources.getQuantityString(R.plurals.delete_forever_count, pick.size, pick.size))
+                    .setMessage(R.string.delete_forever_note)
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.delete_forever) { _, _ ->
+                        dialog.dismiss()
+                        background({ pick.forEach { Trash.purge(it.scan) } }) { toast(R.string.deleted_forever) }
+                    }
+                    .show()
+            }
+        }
+    }
+
+    // ---- Smart details: links, emails, phones, addresses, dates ----
+
+    private fun showDetails() {
+        val text = currentText
+        background({ Detect.all(text) }) { items ->
+            if (items.isEmpty()) {
+                toast(R.string.details_none)
+                return@background
+            }
+            val labels = items.map { getString(R.string.page_tag, kindLabel(it.kind), it.text) }.toTypedArray()
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.smart_details)
+                .setItems(labels) { _, which -> actOn(items[which], text) }
+                .setNegativeButton(R.string.close, null)
+                .show()
+        }
+    }
+
+    private fun kindLabel(kind: Detect.Kind) = getString(
+        when (kind) {
+            Detect.Kind.LINK -> R.string.kind_link
+            Detect.Kind.EMAIL -> R.string.kind_email
+            Detect.Kind.PHONE -> R.string.kind_phone
+            Detect.Kind.ADDRESS -> R.string.kind_address
+            Detect.Kind.DATE -> R.string.kind_date
+        }
+    )
+
+    private fun actOn(item: Detect.Item, text: String) {
+        val actions = mutableListOf<Pair<Int, () -> Unit>>()
+        when (item.kind) {
+            Detect.Kind.LINK -> actions += R.string.open to {
+                openUri(if (item.text.startsWith("http", ignoreCase = true)) item.text else "https://${item.text}")
+            }
+            Detect.Kind.EMAIL -> {
+                actions += R.string.write_email to { openUri("mailto:${item.text}") }
+                actions += R.string.save_contact to { insertContact(email = item.text) }
+            }
+            Detect.Kind.PHONE -> {
+                val number = item.text.filter { it.isDigit() || it == '+' }
+                actions += R.string.call to { launch(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number"))) }
+                actions += R.string.save_contact to { insertContact(phone = number) }
+            }
+            Detect.Kind.ADDRESS -> actions += R.string.open_map to { openUri("geo:0,0?q=" + Uri.encode(item.text)) }
+            Detect.Kind.DATE -> actions += R.string.add_to_calendar to { addToCalendar(item, text) }
+        }
+        actions += R.string.copy to { copyToClipboard(item.text) }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(item.text)
+            .setItems(actions.map { getString(it.first) }.toTypedArray()) { _, which -> actions[which].second() }
+            .show()
+    }
+
+    private fun launch(i: Intent) {
+        try {
+            Lock.expectingReturn = true
+            startActivity(i)
+        } catch (e: Exception) {
+            toast(R.string.no_app)
+        }
+    }
+
+    private fun openUri(u: String) = launch(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
+
+    private fun insertContact(phone: String? = null, email: String? = null) = launch(
+        Intent(android.provider.ContactsContract.Intents.Insert.ACTION).apply {
+            type = android.provider.ContactsContract.RawContacts.CONTENT_TYPE
+            phone?.let { putExtra(android.provider.ContactsContract.Intents.Insert.PHONE, it) }
+            email?.let { putExtra(android.provider.ContactsContract.Intents.Insert.EMAIL, it) }
+        }
+    )
+
+    /** Opens the calendar's new-event screen; the title is the line the date sits on. */
+    private fun addToCalendar(item: Detect.Item, text: String) {
+        val ls = text.lastIndexOf('\n', (item.start - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
+        val le = text.indexOf('\n', item.end.coerceAtMost(text.length)).let { if (it < 0) text.length else it }
+        val line = if (ls <= le) text.substring(ls, le).trim() else ""
+        val scanTitle = current?.title.orEmpty()
+        val i = Intent(Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI).apply {
+            putExtra(android.provider.CalendarContract.Events.TITLE, line.ifEmpty { scanTitle }.take(120))
+            if (scanTitle.isNotEmpty()) putExtra(android.provider.CalendarContract.Events.DESCRIPTION, getString(R.string.calendar_from, scanTitle))
+            if (item.hasTime) {
+                putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, item.time)
+                putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, item.time + 60 * 60 * 1000L)
+            } else {
+                val day = java.util.Calendar.getInstance().apply {
+                    timeInMillis = item.time
+                    set(java.util.Calendar.HOUR_OF_DAY, 0)
+                    set(java.util.Calendar.MINUTE, 0)
+                }.timeInMillis
+                putExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+                putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, day)
+                putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, day + 24 * 60 * 60 * 1000L)
+            }
+        }
+        launch(i)
+    }
+
+    /** After a scan: offers the first upcoming date it mentions. */
+    private fun offerDate(text: String) {
+        background({
+            val now = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+            Detect.dates(text).firstOrNull { it.time >= now }
+        }) { item ->
+            item ?: return@background
+            val label = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(item.time))
+            com.google.android.material.snackbar.Snackbar
+                .make(findViewById(android.R.id.content), getString(R.string.date_found, label), 8000)
+                .setAction(R.string.add_to_calendar) { addToCalendar(item, text) }
+                .show()
+        }
+    }
+
+    // ---- Amounts ----
+
+    private val currencies = listOf("", "¥", "€", "$", "FCFA", "£")
+
+    private fun showAmounts() {
+        val text = currentText
+        background({ Amounts.find(text) }) { list ->
+            if (list.isEmpty()) {
+                toast(R.string.amounts_none)
+                return@background
+            }
+            val cur = Prefs.currency(this).ifEmpty { Amounts.mainCurrency(list) }
+            val checked = BooleanArray(list.size) { true }
+            fun total() = list.filterIndexed { i, _ -> checked[i] }.sumOf { it.value }
+            fun title() = getString(R.string.amounts_total, Amounts.format(total(), cur))
+            MaterialAlertDialogBuilder(this)
+                .setTitle(title())
+                .setMultiChoiceItems(list.map { it.text }.toTypedArray(), checked) { d, which, on ->
+                    checked[which] = on
+                    (d as? AlertDialog)?.setTitle(title())
+                }
+                .setPositiveButton(R.string.copy_total) { _, _ -> copyToClipboard(Amounts.format(total(), cur)) }
+                .setNeutralButton(R.string.currency) { _, _ -> chooseCurrency { showAmounts() } }
+                .setNegativeButton(R.string.close, null)
+                .show()
+        }
+    }
+
+    private fun chooseCurrency(then: () -> Unit) {
+        val labels = currencies.map { if (it.isEmpty()) getString(R.string.currency_auto) else it }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.currency)
+            .setSingleChoiceItems(labels, currencies.indexOf(Prefs.currency(this)).coerceAtLeast(0)) { d, which ->
+                d.dismiss()
+                Prefs.setCurrency(this, currencies[which])
+                then()
+            }
+            .show()
+    }
+
+    // ---- Find and replace ----
+
+    private fun findReplace() {
+        val find = EditText(this).apply {
+            setHint(R.string.find_hint)
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        val repl = EditText(this).apply {
+            setHint(R.string.replace_hint)
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        val matchCase = android.widget.CheckBox(this).apply { setText(R.string.match_case) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            listOf(find, repl, matchCase).forEach { addView(it, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.find_replace)
+            .setView(box)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.replace_all, null)
+            .show()
+        find.requestFocus()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val f = find.text.toString()
+            if (f.isEmpty()) return@setOnClickListener
+            val rx = if (matchCase.isChecked) Regex(Regex.escape(f)) else Regex(Regex.escape(f), RegexOption.IGNORE_CASE)
+            val n = rx.findAll(currentText).count()
+            if (n == 0) {
+                toast(R.string.not_found)
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            recognized.setText(rx.replace(currentText, Regex.escapeReplacement(repl.text.toString())))
+            Toast.makeText(this, resources.getQuantityString(R.plurals.replaced, n, n), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ---- Redaction ----
+
+    private fun redact() {
+        val scan = current ?: return
+        val text = currentText
+        background({ Detect.sensitive(text + "\n" + Ocr.joinText(ScanStore.pageOcr(scan))) }) { found ->
+            if (found.isEmpty()) {
+                toast(R.string.redact_none)
+                return@background
+            }
+            val checked = BooleanArray(found.size) { true }
+            val dialog = MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.redact_title)
+                .setMultiChoiceItems(found.toTypedArray(), checked) { _, which, on -> checked[which] = on }
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.redact_action, null)
+                .show()
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val pick = found.filterIndexed { i, _ -> checked[i] }
+                if (pick.isEmpty()) {
+                    toast(R.string.select_some)
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                toast(R.string.redact_working)
+                background({
+                    val pdf = Redactor.redact(this, scan, pick)
+                    Exporter.savePdf(this, pdf, getString(R.string.redacted_title, scan.title))
+                    pdf
+                }) { pdf ->
+                    toast(R.string.redact_saved)
+                    try {
+                        Lock.expectingReturn = true
+                        startActivity(Intent.createChooser(
+                            Exporter.sharePdfIntent(this, pdf, getString(R.string.redacted_title, scan.title), Redactor.redactText(text, pick)), null))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Word lookup and vocabulary ----
+
+    private val lookupTargets = listOf("en", "fr", "zh", "es", "de", "pt", "ar", "ru", "ja")
+
+    /** Double-tap a word in the text, then Look up in the selection bar. */
+    private fun setupLookup() {
+        recognized.customSelectionActionModeCallback = object : android.view.ActionMode.Callback {
+            override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
+                menu.add(0, R.string.look_up, 0, R.string.look_up).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                return true
+            }
+
+            override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu) = false
+
+            override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem): Boolean {
+                if (item.itemId != R.string.look_up) return false
+                val all = recognized.text?.toString().orEmpty()
+                val s = minOf(recognized.selectionStart, recognized.selectionEnd).coerceIn(0, all.length)
+                val e = maxOf(recognized.selectionStart, recognized.selectionEnd).coerceIn(0, all.length)
+                val word = all.substring(s, e).trim()
+                mode.finish()
+                if (word.isNotEmpty()) lookUp(word.take(80))
+                return true
+            }
+
+            override fun onDestroyActionMode(mode: android.view.ActionMode) {}
+        }
+    }
+
+    private fun lookUp(word: String) {
+        val context = currentText
+        background({ Lang.detect(context).ifEmpty { Lang.detect(word) } }) { detected ->
+            val from = detected.ifEmpty { "en" }
+            var to = Prefs.lookupTarget(this).ifEmpty { Prefs.language().ifEmpty { java.util.Locale.getDefault().language } }
+            if (to == from) to = if (from == "en") "fr" else "en"
+            val fromCode = Lang.translateCode(from)
+            val toCode = Lang.translateCode(to)
+            if (fromCode == null || toCode == null) {
+                toast(R.string.translate_failed)
+                return@background
+            }
+            val translator = try {
+                Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(fromCode).setTargetLanguage(toCode).build())
+            } catch (e: Exception) {
+                toast(R.string.translate_failed)
+                return@background
+            }
+            val progress = MaterialAlertDialogBuilder(this).setTitle(word).setMessage(R.string.looking_up).show()
+            try {
+                translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                    .onSuccessTask { translator.translate(word) }
+                    .addOnSuccessListener { t ->
+                        translator.close()
+                        if (isFinishing || isDestroyed) return@addOnSuccessListener
+                        progress.dismiss()
+                        showLookup(word, t, from, to)
+                    }
+                    .addOnFailureListener {
+                        translator.close()
+                        if (isFinishing || isDestroyed) return@addOnFailureListener
+                        progress.dismiss()
+                        toast(R.string.translate_failed)
+                    }
+            } catch (e: Exception) {
+                progress.dismiss()
+                translator.close()
+                toast(R.string.translate_failed)
+            }
+        }
+    }
+
+    private fun showLookup(word: String, translation: String, from: String, to: String) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(word)
+            .setMessage(getString(R.string.lookup_result, translation, langName(from), langName(to)))
+            .setPositiveButton(R.string.save_word) { _, _ ->
+                val w = Word(word, translation, from, to, current?.title.orEmpty(), System.currentTimeMillis())
+                background({ VocabStore.add(this, w) }) { toast(R.string.word_saved_vocab) }
+            }
+            .setNeutralButton(R.string.lookup_language) { _, _ -> chooseLookupTarget { lookUp(word) } }
+            .setNegativeButton(R.string.close, null)
+            .show()
+    }
+
+    private fun chooseLookupTarget(then: () -> Unit) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.lookup_language)
+            .setItems(lookupTargets.map { langName(it) }.toTypedArray()) { _, which ->
+                Prefs.setLookupTarget(this, lookupTargets[which])
+                then()
+            }
+            .show()
+    }
+
+    private fun showVocabulary() {
+        background({ VocabStore.list(this) }) { words ->
+            if (words.isEmpty()) {
+                Toast.makeText(this, R.string.vocab_empty, Toast.LENGTH_LONG).show()
+                return@background
+            }
+            val labels = words.map { "${it.word}  →  ${it.translation}" }.toTypedArray()
+            MaterialAlertDialogBuilder(this)
+                .setTitle(resources.getQuantityString(R.plurals.vocab_count, words.size, words.size))
+                .setItems(labels) { _, which -> wordActions(words[which]) }
+                .setPositiveButton(R.string.export) { _, _ -> exportVocab(words) }
+                .setNeutralButton(R.string.clear_all) { _, _ ->
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.clear_vocab)
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.clear_all) { _, _ -> background({ VocabStore.clear(this) }) {} }
+                        .show()
+                }
+                .setNegativeButton(R.string.close, null)
+                .show()
+        }
+    }
+
+    private fun wordActions(w: Word) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(w.word)
+            .setMessage(if (w.source.isNotEmpty()) "${w.translation}\n\n${w.source}" else w.translation)
+            .setNegativeButton(R.string.remove) { _, _ -> background({ VocabStore.remove(this, w) }) { showVocabulary() } }
+            .setNeutralButton(R.string.copy) { _, _ -> copyToClipboard("${w.word} — ${w.translation}") }
+            .setPositiveButton(R.string.ok, null)
+            .show()
+    }
+
+    private fun exportVocab(words: List<Word>) {
+        val labels = arrayOf(getString(R.string.vocab_csv), getString(R.string.vocab_flashcards))
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.export)
+            .setItems(labels) { _, which ->
+                val mime = if (which == 0) "text/csv" else "text/plain"
+                background({
+                    if (which == 0) Exporter.saveTextFile(this, VocabStore.toCsv(words), "ScanX_vocabulary_$day.csv", mime)
+                    else Exporter.saveTextFile(this, VocabStore.toFlashcards(words), "ScanX_flashcards_$day.txt", mime)
+                }) { file ->
+                    toast(R.string.vocab_saved)
+                    launch(Intent.createChooser(Exporter.shareFileIntent(this, file, mime), null))
+                }
+            }
+            .show()
+    }
+
+    // ---- Quick send ----
+
+    private fun setupQuickSend(then: (() -> Unit)?) {
+        val labels = arrayOf(getString(R.string.quick_send_email), "WhatsApp")
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.quick_send_setup)
+            .setItems(labels) { _, which ->
+                val kind = if (which == 0) Prefs.SEND_EMAIL else Prefs.SEND_WHATSAPP
+                val (oldKind, oldTo) = Prefs.quickSend(this)
+                val type = if (which == 0) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                else InputType.TYPE_CLASS_PHONE
+                promptText(
+                    if (which == 0) R.string.quick_send_email_hint else R.string.quick_send_phone_hint,
+                    if (oldKind == kind) oldTo else "", type
+                ) { to ->
+                    val ok = if (kind == Prefs.SEND_EMAIL) android.util.Patterns.EMAIL_ADDRESS.matcher(to).matches()
+                    else to.count(Char::isDigit) >= 7
+                    if (!ok) {
+                        toast(R.string.quick_send_invalid)
+                        return@promptText
+                    }
+                    Prefs.setQuickSend(this, kind, to)
+                    toast(R.string.quick_send_saved)
+                    then?.invoke()
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** One tap: the PDF goes to the saved email address or WhatsApp chat. */
+    private fun quickSend() {
+        val scan = current ?: return
+        val (kind, to) = Prefs.quickSend(this)
+        if (to.isEmpty()) {
+            setupQuickSend { quickSend() }
+            return
+        }
+        saveTextNow()
+        val uri = try {
+            Exporter.uriFor(this, scan.pdf)
+        } catch (e: Exception) {
+            toast(R.string.error_generic)
+            return
+        }
+        Lock.expectingReturn = true
+        if (kind == Prefs.SEND_EMAIL) {
+            val i = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
+                putExtra(Intent.EXTRA_SUBJECT, scan.title)
+                if (currentText.isNotBlank()) putExtra(Intent.EXTRA_TEXT, currentText)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri("", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                selector = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+            }
+            try {
+                startActivity(i)
+            } catch (e: Exception) {
+                toast(R.string.no_email_app)
+            }
+        } else {
+            val digits = to.filter(Char::isDigit)
+            val base = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra("jid", "$digits@s.whatsapp.net")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val sent = listOf("com.whatsapp", "com.whatsapp.w4b").any { pkg ->
+                try {
+                    startActivity(Intent(base).setPackage(pkg))
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+            }
+            if (!sent) toast(R.string.no_whatsapp)
+        }
+    }
+
+    // ---- Storage, feedback, Quick Settings tile ----
+
+    private fun showStorage() {
+        background({ Storage.report(this) }) { r ->
+            fun f(b: Long) = android.text.format.Formatter.formatShortFileSize(this, b)
+            val msg = buildString {
+                append(getString(R.string.storage_scans, f(r.scans), resources.getQuantityString(R.plurals.scan_count, r.scanCount, r.scanCount)))
+                append('\n').append(getString(R.string.storage_trash, f(r.trash)))
+                append('\n').append(getString(R.string.storage_temp, f(r.temp)))
+                append('\n').append(getString(R.string.storage_backups, f(r.backups)))
+                if (r.largest.isNotEmpty()) {
+                    append("\n\n").append(getString(R.string.storage_largest))
+                    r.largest.forEach { (s, b) -> append('\n').append(s.title).append(" · ").append(f(b)) }
+                }
+            }
+            val d = MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.storage)
+                .setMessage(msg)
+                .setNegativeButton(R.string.close, null)
+            if (r.cleanable > 0) d.setPositiveButton(getString(R.string.clean_up, f(r.cleanable))) { _, _ ->
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(getString(R.string.clean_up, f(r.cleanable)))
+                    .setMessage(R.string.clean_up_note)
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.clean) { _, _ ->
+                        background({ Storage.cleanUp(this) }) { freed ->
+                            Toast.makeText(this, getString(R.string.cleaned, f(freed)), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .show()
+            }
+            d.show()
+        }
+    }
+
+    private fun sendFeedback() {
+        toast(R.string.preparing)
+        background({ Feedback.buildReport(this) }) { file ->
+            try {
+                Lock.expectingReturn = true
+                startActivity(Feedback.emailIntent(this, file))
+            } catch (e: Exception) {
+                launch(Intent.createChooser(Exporter.shareFileIntent(this, file, "text/plain"), null))
+            }
+        }
+    }
+
+    private fun addTile() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        try {
+            getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
+                android.content.ComponentName(this, ScanTileService::class.java),
+                getString(R.string.tile_label),
+                android.graphics.drawable.Icon.createWithResource(this, R.drawable.m_scan),
+                mainExecutor
+            ) { code ->
+                when (code) {
+                    android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> toast(R.string.tile_added)
+                    android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> toast(R.string.tile_already)
+                }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, R.string.tile_manual, Toast.LENGTH_LONG).show()
         }
     }
 
