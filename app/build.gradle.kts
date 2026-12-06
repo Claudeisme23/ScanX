@@ -55,4 +55,5 @@ dependencies {
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation("androidx.biometric:biometric:1.1.0")
 }

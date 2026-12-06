@@ -2,7 +2,6 @@ package com.scanx.app
 
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.text.InputType
 import android.text.format.DateUtils
@@ -17,30 +16,65 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.util.Locale
 import java.util.concurrent.Executors
 
-/** Saved scans, newest first: tap to open, menu to rename, share or delete. */
-class HistoryActivity : AppCompatActivity() {
+/** Saved scans, newest first: search, filter by folder, open, rename, move, share, delete, merge. */
+class HistoryActivity : LockedActivity() {
 
     companion object {
         const val EXTRA_OPEN_ID = "open_id"
     }
 
+    private class Entry(val scan: Scan, val text: String) {
+        val haystack = (scan.title + "\n" + text).lowercase(Locale.getDefault())
+    }
+
     private val io = Executors.newSingleThreadExecutor()
     private val thumbs = LruCache<String, Bitmap>(40)
     private val adapter = Adapter()
+    private var all: List<Entry> = emptyList()
+    private var query = ""
+    private var folder = "" // "" = all
+    private val selection = linkedSetOf<String>() // keeps tap order for merging
+
     private lateinit var empty: TextView
+    private lateinit var header: TextView
+    private lateinit var folderScroll: View
+    private lateinit var folders: ChipGroup
+    private lateinit var selectionBar: View
+    private lateinit var mergeBtn: Button
     private val dp get() = resources.displayMetrics.density
+
+    private val exitSelection = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = clearSelection()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_history)
         empty = findViewById(R.id.empty)
+        header = findViewById(R.id.header)
+        folderScroll = findViewById(R.id.folderScroll)
+        folders = findViewById(R.id.folders)
+        selectionBar = findViewById(R.id.selectionBar)
+        mergeBtn = findViewById(R.id.mergeBtn)
+        onBackPressedDispatcher.addCallback(this, exitSelection)
+
         findViewById<Button>(R.id.backBtn).setOnClickListener { finish() }
+        findViewById<Button>(R.id.cancelSelect).setOnClickListener { clearSelection() }
+        mergeBtn.setOnClickListener { merge() }
+        findViewById<EditText>(R.id.search).doAfterTextChanged {
+            query = it?.toString()?.trim()?.lowercase(Locale.getDefault()).orEmpty()
+            applyFilter()
+        }
         findViewById<RecyclerView>(R.id.list).apply {
             layoutManager = LinearLayoutManager(this@HistoryActivity)
             adapter = this@HistoryActivity.adapter
@@ -66,11 +100,107 @@ class HistoryActivity : AppCompatActivity() {
     }
 
     private fun load() {
-        background({ ScanStore.list(this) }) { scans ->
-            adapter.submit(scans)
-            empty.visibility = if (scans.isEmpty()) View.VISIBLE else View.GONE
+        background({ ScanStore.list(this).map { Entry(it, ScanStore.text(it)) } }) { entries ->
+            all = entries
+            selection.retainAll(entries.map { it.scan.id }.toSet())
+            buildFolderChips()
+            applyFilter()
+            updateSelectionUi()
         }
     }
+
+    private fun folderNames() = all.map { it.scan.folder }.filter { it.isNotEmpty() }.distinct().sorted()
+
+    /** Folder chips appear only once at least one folder exists. */
+    private fun buildFolderChips() {
+        val names = folderNames()
+        if (folder.isNotEmpty() && folder !in names) folder = ""
+        folders.setOnCheckedStateChangeListener(null)
+        folders.removeAllViews()
+        folderScroll.visibility = if (names.isEmpty()) View.GONE else View.VISIBLE
+        if (names.isEmpty()) return
+        (listOf("") + names).forEach { name ->
+            val chip = Chip(this).apply {
+                text = if (name.isEmpty()) getString(R.string.all) else name
+                isCheckable = true
+                isCheckedIconVisible = false
+                tag = name
+                id = View.generateViewId()
+            }
+            folders.addView(chip)
+            if (name == folder) chip.isChecked = true
+        }
+        folders.setOnCheckedStateChangeListener { group, ids ->
+            folder = ids.firstOrNull()?.let { group.findViewById<Chip>(it)?.tag as? String }.orEmpty()
+            applyFilter()
+        }
+    }
+
+    private fun applyFilter() {
+        val shown = all.filter { e ->
+            (folder.isEmpty() || e.scan.folder == folder) && (query.isEmpty() || e.haystack.contains(query))
+        }
+        adapter.submit(shown)
+        empty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
+        empty.setText(if (all.isEmpty()) R.string.history_empty else R.string.no_results)
+    }
+
+    /** A short piece of the text around the search match. */
+    private fun snippet(e: Entry): String? {
+        if (query.isEmpty()) return null
+        val lower = e.text.lowercase(Locale.getDefault())
+        val at = lower.indexOf(query)
+        if (at < 0) return null
+        val start = (at - 24).coerceAtLeast(0)
+        val end = (at + query.length + 40).coerceAtMost(e.text.length)
+        val piece = e.text.substring(start, end).replace(Regex("\\s+"), " ").trim()
+        return (if (start > 0) "…" else "") + piece + (if (end < e.text.length) "…" else "")
+    }
+
+    // ---- Selection & merge ----
+
+    private fun toggle(scan: Scan) {
+        if (!selection.remove(scan.id)) selection.add(scan.id)
+        adapter.notifyDataSetChanged()
+        updateSelectionUi()
+    }
+
+    private fun clearSelection() {
+        selection.clear()
+        adapter.notifyDataSetChanged()
+        updateSelectionUi()
+    }
+
+    private fun updateSelectionUi() {
+        val n = selection.size
+        exitSelection.isEnabled = n > 0
+        selectionBar.visibility = if (n > 0) View.VISIBLE else View.GONE
+        header.text = if (n > 0) getString(R.string.selected_count, n) else getString(R.string.history)
+        mergeBtn.text = getString(R.string.merge_count, n)
+        mergeBtn.isEnabled = n >= 2
+        mergeBtn.alpha = if (n >= 2) 1f else 0.5f
+    }
+
+    /** Joins the selected scans, in the order they were tapped, into one new scan. */
+    private fun merge() {
+        if (selection.size < 2) {
+            Toast.makeText(this, R.string.merge_need_two, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val chosen = selection.mapNotNull { id -> all.firstOrNull { it.scan.id == id } }
+        mergeBtn.isEnabled = false
+        background({
+            val pages = chosen.flatMap { e -> e.scan.pages.map { it to Ocr.forPage(it) } }
+            val text = chosen.map { it.text.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
+            ScanStore.create(this, pages, text)
+        }) {
+            Toast.makeText(this, R.string.merged, Toast.LENGTH_SHORT).show()
+            selection.clear()
+            load()
+        }
+    }
+
+    // ---- Item actions ----
 
     private fun open(scan: Scan) {
         setResult(RESULT_OK, Intent().putExtra(EXTRA_OPEN_ID, scan.id))
@@ -79,12 +209,14 @@ class HistoryActivity : AppCompatActivity() {
 
     private fun showMenu(anchor: View, scan: Scan) {
         val popup = PopupMenu(this, anchor)
-        popup.menu.add(0, R.string.rename, 0, R.string.rename)
-        popup.menu.add(0, R.string.share, 1, R.string.share)
-        popup.menu.add(0, R.string.delete, 2, R.string.delete)
+        listOf(R.string.rename, R.string.move_to_folder, R.string.share, R.string.delete)
+            .forEachIndexed { i, res -> popup.menu.add(0, res, i, res) }
         popup.setOnMenuItemClickListener {
             when (it.itemId) {
-                R.string.rename -> rename(scan)
+                R.string.rename -> promptText(R.string.rename, scan.title) { t ->
+                    background({ ScanStore.rename(scan, t) }) { load() }
+                }
+                R.string.move_to_folder -> chooseFolder(scan)
                 R.string.share -> share(scan)
                 R.string.delete -> confirmDelete(scan)
             }
@@ -93,31 +225,38 @@ class HistoryActivity : AppCompatActivity() {
         popup.show()
     }
 
-    private fun rename(scan: Scan) {
+    private fun promptText(titleRes: Int, initial: String, onOk: (String) -> Unit) {
         val input = EditText(this).apply {
-            setText(scan.title)
+            setText(initial)
             setSelectAllOnFocus(true)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
         }
         val box = LinearLayout(this).apply {
             setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
             addView(input, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.rename)
+            .setTitle(titleRes)
             .setView(box)
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.ok) { _, _ ->
-                val title = input.text.toString().trim()
-                if (title.isNotEmpty()) background({ ScanStore.rename(scan, title) }) { load() }
+                val value = input.text.toString().trim()
+                if (value.isNotEmpty()) onOk(value)
             }
             .show()
         input.requestFocus()
     }
 
+    private fun chooseFolder(scan: Scan) {
+        FolderPicker.show(this, folderNames(), scan.folder) { chosen ->
+            background({ ScanStore.setFolder(scan, chosen) }) { load() }
+        }
+    }
+
     private fun share(scan: Scan) {
         background({ ScanStore.text(scan) }) { text ->
             try {
+                Lock.expectingReturn = true
                 startActivity(Intent.createChooser(Exporter.sharePdfIntent(this, scan.pdf, scan.title, text), null))
             } catch (e: Exception) {
                 Toast.makeText(this, R.string.error_generic, Toast.LENGTH_SHORT).show()
@@ -140,32 +279,27 @@ class HistoryActivity : AppCompatActivity() {
     }
 
     private fun thumbFor(scan: Scan, target: ImageView) {
-        target.tag = scan.id
-        thumbs.get(scan.id)?.let { target.setImageBitmap(it); return }
+        val key = scan.id + ":" + (scan.pages.firstOrNull()?.lastModified() ?: 0)
+        target.tag = key
+        thumbs.get(key)?.let { target.setImageBitmap(it); return }
         target.setImageDrawable(null)
         io.execute {
             val bmp = try {
-                scan.pages.firstOrNull()?.let { file ->
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeFile(file.path, bounds)
-                    var sample = 1
-                    while (bounds.outWidth / sample > 240) sample *= 2
-                    BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
-                }
+                scan.pages.firstOrNull()?.let { Ocr.loadBitmap(it, 300) }
             } catch (e: Exception) {
                 null
             } ?: return@execute
             runOnUiThread {
-                thumbs.put(scan.id, bmp)
-                if (target.tag == scan.id) target.setImageBitmap(bmp)
+                thumbs.put(key, bmp)
+                if (target.tag == key) target.setImageBitmap(bmp)
             }
         }
     }
 
     private inner class Adapter : RecyclerView.Adapter<Adapter.Holder>() {
-        private var items: List<Scan> = emptyList()
+        private var items: List<Entry> = emptyList()
 
-        fun submit(list: List<Scan>) {
+        fun submit(list: List<Entry>) {
             items = list
             notifyDataSetChanged()
         }
@@ -183,13 +317,27 @@ class HistoryActivity : AppCompatActivity() {
         override fun getItemCount() = items.size
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
-            val scan = items[position]
+            val entry = items[position]
+            val scan = entry.scan
             holder.title.text = scan.title
             val date = DateUtils.getRelativeTimeSpanString(scan.date, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
             val pages = resources.getQuantityString(R.plurals.pages, scan.pageCount, scan.pageCount)
-            holder.meta.text = getString(R.string.page_tag, date, pages)
+            var meta = getString(R.string.page_tag, date, pages)
+            if (scan.folder.isNotEmpty() && folder.isEmpty()) meta = getString(R.string.page_tag, meta, scan.folder)
+            holder.meta.text = snippet(entry) ?: meta
             thumbFor(scan, holder.thumb)
-            holder.itemView.setOnClickListener { open(scan) }
+
+            val selected = scan.id in selection
+            holder.itemView.isActivated = selected
+            holder.itemView.alpha = if (selection.isNotEmpty() && !selected) 0.6f else 1f
+            holder.itemView.foreground = if (selected) getDrawable(R.drawable.bg_selected)
+            else obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).run {
+                getDrawable(0).also { recycle() }
+            }
+            holder.menu.visibility = if (selection.isEmpty()) View.VISIBLE else View.INVISIBLE
+
+            holder.itemView.setOnClickListener { if (selection.isEmpty()) open(scan) else toggle(scan) }
+            holder.itemView.setOnLongClickListener { toggle(scan); true }
             holder.menu.setOnClickListener { showMenu(it, scan) }
         }
     }

@@ -34,6 +34,13 @@
                 android:textSize="20sp" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/lockBtn"
+                style="@style/ScanX.IconBtn"
+                android:layout_marginEnd="8dp"
+                android:contentDescription="@string/lock_toggle"
+                app:icon="@drawable/ic_lock_open" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/historyBtn"
                 style="@style/ScanX.IconBtn"
                 android:contentDescription="@string/history"
