@@ -222,6 +222,17 @@ class HistoryActivity : LockedActivity() {
             }
             true
         }
+        try {
+            val icons = mapOf(R.string.rename to R.drawable.m_rename, R.string.move_to_folder to R.drawable.m_folder,
+                R.string.share to R.drawable.m_share, R.string.delete to R.drawable.m_trash)
+            val tint = android.content.res.ColorStateList.valueOf(getColor(R.color.ink))
+            for (i in 0 until popup.menu.size()) {
+                val item = popup.menu.getItem(i)
+                icons[item.itemId]?.let { item.setIcon(it); item.iconTintList = tint }
+            }
+            popup.setForceShowIcon(true)
+        } catch (_: Exception) {
+        }
         popup.show()
     }
 
