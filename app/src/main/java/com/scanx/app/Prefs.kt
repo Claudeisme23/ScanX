@@ -29,6 +29,15 @@ object Prefs {
         }
     )
 
+    private const val OCR = "ocr_mode"
+
+    fun ocrMode(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(OCR, Ocr.AUTO)
+
+    fun setOcrMode(ctx: Context, value: Int) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putInt(OCR, value).apply()
+        Ocr.mode = value
+    }
+
     /** "" = follow the phone, otherwise "en" or "fr". */
     fun language(): String = AppCompatDelegate.getApplicationLocales().toLanguageTags().substringBefore('-')
 

@@ -21,6 +21,14 @@ object ReceiptParser {
     )
     private val notTotal = Regex("""(?i)(sub\s*-?\s*total|sous\s*-?\s*total|total\s*ht|tva|vat|tax|change|rendu|monnaie|items?|articles?)""")
 
+    /** A total line with an amount, plus a few other amounts: likely a receipt or invoice. */
+    fun looksLikeReceipt(text: String): Boolean {
+        val lines = text.lines()
+        val hasTotal = lines.any { totalWords.containsMatchIn(it) && !notTotal.containsMatchIn(it) && amountRx.containsMatchIn(it) } ||
+            lines.zipWithNext().any { (a, b) -> totalWords.containsMatchIn(a) && amountRx.containsMatchIn(b) }
+        return hasTotal && amountRx.findAll(text).count() >= 3
+    }
+
     fun parse(text: String): ReceiptGuess {
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
         return ReceiptGuess(vendor(lines), date(text), total(lines))

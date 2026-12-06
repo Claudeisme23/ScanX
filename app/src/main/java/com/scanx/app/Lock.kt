@@ -110,6 +110,7 @@ class ScanXApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Prefs.applyTheme(Prefs.theme(this))
+        Ocr.mode = Prefs.ocrMode(this)
         Lock.install(this)
     }
 }

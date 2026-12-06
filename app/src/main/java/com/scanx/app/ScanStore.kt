@@ -143,6 +143,7 @@ object ScanStore {
             PdfSize.ORIGINAL, newPdf)
 
         scan.dir.listFiles()?.filter { it.name.startsWith("page_") }?.forEach { it.delete() }
+        File(scan.dir, "orig").deleteRecursively() // filter originals no longer match the pages
         staging.listFiles()?.forEach { it.renameTo(File(scan.dir, it.name)) }
         staging.deleteRecursively()
 

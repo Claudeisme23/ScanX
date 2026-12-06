@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,9 +37,33 @@ data class PageOcr(val w: Int, val h: Int, val text: String, val lines: List<Ocr
 
 /** On-device text recognition, shared by the whole app. Blocking calls: use off the main thread. */
 object Ocr {
-    private val client by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private val latin by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private val chinese by lazy { TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()) }
 
-    fun recognize(bitmap: Bitmap): PageOcr {
+    const val AUTO = 0
+    const val LATIN = 1
+    const val CHINESE = 2
+
+    /** Text language for new scans: Auto, Latin scripts (English, French…), or Chinese. */
+    @Volatile var mode = AUTO
+
+    private fun cjkCount(s: String) = s.count { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+
+    /**
+     * Both models are bundled, so this works without Google Play services. In Auto, the Chinese
+     * model (which also reads Latin letters) looks first; if the page has Chinese characters its
+     * result is kept, otherwise the Latin model reads the page for better accents.
+     */
+    fun recognize(bitmap: Bitmap): PageOcr = when (mode) {
+        LATIN -> run(latin, bitmap)
+        CHINESE -> run(chinese, bitmap)
+        else -> {
+            val zh = try { run(chinese, bitmap) } catch (e: Exception) { null }
+            if (zh != null && cjkCount(zh.text) >= 4) zh else run(latin, bitmap)
+        }
+    }
+
+    private fun run(client: com.google.mlkit.vision.text.TextRecognizer, bitmap: Bitmap): PageOcr {
         val result = Tasks.await(client.process(InputImage.fromBitmap(bitmap, 0)))
         val lines = result.textBlocks.flatMap { block ->
             block.lines.mapNotNull { line ->

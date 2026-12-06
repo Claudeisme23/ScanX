@@ -170,4 +170,44 @@ object Exporter {
             tmp.delete()
         }
     }
+
+    /** A copy of the PDF with [text] stamped diagonally across every page, saved to Downloads. */
+    fun saveWatermarked(ctx: Context, pdf: File, title: String, text: String): File {
+        PDFBoxResourceLoader.init(ctx.applicationContext)
+        val font = com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD
+        val stamp = text.filter { c -> try { font.encode(c.toString()); true } catch (e: Exception) { false } }.trim()
+        if (stamp.isEmpty()) throw IllegalArgumentException("Nothing to stamp")
+        val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
+        val out = File(dir, "${safeName(title)}_watermark.pdf")
+        PDDocument.load(pdf).use { doc ->
+            val gs = com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState().apply {
+                nonStrokingAlphaConstant = 0.22f
+            }
+            for (page in doc.pages) {
+                val box = page.mediaBox
+                val diag = kotlin.math.hypot(box.width, box.height)
+                val unit = font.getStringWidth(stamp) / 1000f
+                val size = (diag * 0.6f / unit).coerceAtMost(box.width / 4f)
+                val angle = kotlin.math.atan2(box.height, box.width)
+                com.tom_roush.pdfbox.pdmodel.PDPageContentStream(
+                    doc, page, com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode.APPEND, true, true
+                ).use { cs ->
+                    cs.setGraphicsStateParameters(gs)
+                    cs.setNonStrokingColor(0.85f, 0.1f, 0.1f)
+                    cs.beginText()
+                    cs.setFont(font, size)
+                    val m = com.tom_roush.pdfbox.util.Matrix.getRotateInstance(
+                        angle.toDouble(), box.width / 2f, box.height / 2f
+                    )
+                    m.translate(-unit * size / 2f, -size * 0.35f)
+                    cs.setTextMatrix(m)
+                    cs.showText(stamp)
+                    cs.endText()
+                }
+            }
+            doc.save(out)
+        }
+        insertDownload(ctx, out.name, "application/pdf") { o -> out.inputStream().use { it.copyTo(o) } }
+        return out
+    }
 }

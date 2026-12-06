@@ -79,7 +79,7 @@ class MainActivity : LockedActivity() {
             if (res.resultCode != RESULT_OK) return@registerForActivityResult
             val scan = GmsDocumentScanningResult.fromActivityResultIntent(res.data)
             val pages = scan?.pages?.map { it.imageUri }.orEmpty()
-            if (pages.isNotEmpty()) buildSearchablePdf(pages)
+            if (pages.isNotEmpty()) buildSearchablePdf(pages, captureMode)
         }
 
     private val historyLauncher =
@@ -184,6 +184,7 @@ class MainActivity : LockedActivity() {
         if (savedInstanceState == null) {
             listOf(logo, findViewById(R.id.title), status, detail, scanBtn).forEach { it.alpha = 0f }
             logo.post { playIntro() }
+            handleShared(intent)
         }
     }
 
@@ -191,6 +192,30 @@ class MainActivity : LockedActivity() {
         super.onPause()
         main.removeCallbacks(autoSave)
         saveTextNow()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShared(intent)
+    }
+
+    /** Images or PDFs sent to ScanX from another app's Share menu. */
+    private fun handleShared(intent: Intent?) {
+        intent ?: return
+        val uris: List<Uri> = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(
+                if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            )
+            Intent.ACTION_SEND_MULTIPLE -> (
+                if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+            ).orEmpty()
+            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+            else -> emptyList()
+        }
+        intent.action = null // don't import again after rotation or theme change
+        if (uris.isNotEmpty()) buildSearchablePdf(uris)
     }
 
     override fun onStop() {
@@ -244,10 +269,13 @@ class MainActivity : LockedActivity() {
 
     // ---- Scanning ----
 
-    private fun startScan() {
+    private var captureMode = CaptureMode.NORMAL
+
+    private fun startScan(mode: CaptureMode = CaptureMode.NORMAL) {
+        captureMode = mode
         val options = GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
-            .setPageLimit(20)
+            .setPageLimit(mode.pageLimit)
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .build()
@@ -267,8 +295,15 @@ class MainActivity : LockedActivity() {
      * Runs on-device OCR on each page and saves a new scan whose PDF carries the recognised text
      * invisibly under each page image, so it can be searched, selected and copied in any reader.
      */
-    private fun buildSearchablePdf(pages: List<Uri>) {
+    private fun buildSearchablePdf(pages: List<Uri>, mode: CaptureMode = CaptureMode.NORMAL) {
         saveTextNow()
+        stopReading()
+        if (result.visibility == View.VISIBLE) {
+            result.visibility = View.GONE
+            home.visibility = View.VISIBLE
+            home.alpha = 1f
+            backToHome.isEnabled = false
+        }
         setBusy(true)
         setStatus(getString(R.string.reading), resources.getQuantityString(R.plurals.pages, pages.size, pages.size))
         val started = System.currentTimeMillis()
@@ -276,11 +311,15 @@ class MainActivity : LockedActivity() {
             val work = File(cacheDir, "incoming").apply { deleteRecursively(); mkdirs() }
             try {
                 var thumb: Bitmap? = null
-                val read = pages.mapIndexedNotNull { i, uri ->
-                    val jpg = File(work, "page_${i + 1}.jpg")
-                    contentResolver.openInputStream(uri)?.use { input -> jpg.outputStream().use { input.copyTo(it) } }
-                        ?: return@mapIndexedNotNull null
-                    val bitmap = Ocr.loadBitmap(jpg) ?: return@mapIndexedNotNull null
+                // Images are re-encoded and PDFs rendered to page images first.
+                var files = Capture.toPageFiles(this, pages, work)
+                if (mode == CaptureMode.ID_CARD && files.isNotEmpty()) {
+                    val card = File(work, "id_card.jpg")
+                    Capture.composeIdCard(files[0], files.getOrNull(1), card)
+                    files = listOf(card)
+                }
+                val read = files.mapNotNull { jpg ->
+                    val bitmap = Ocr.loadBitmap(jpg) ?: return@mapNotNull null
                     val ocr = Ocr.recognize(bitmap)
                     if (thumb == null) thumb = scaledCopy(bitmap, 900)
                     bitmap.recycle()
@@ -298,6 +337,7 @@ class MainActivity : LockedActivity() {
                 runOnUiThread {
                     setBusy(false)
                     showResult(scan, text, thumb, fresh = true)
+                    afterCapture(scan, text, mode)
                 }
             } catch (e: Exception) {
                 work.deleteRecursively()
@@ -415,7 +455,8 @@ class MainActivity : LockedActivity() {
         val popup = PopupMenu(this, anchor)
         val items = listOf(
             if (speaking) R.string.stop_reading else R.string.read_aloud,
-            R.string.manage_pages, R.string.sign, R.string.translate, R.string.add_expense,
+            R.string.manage_pages, R.string.annotate, R.string.filters, R.string.sign, R.string.translate,
+            R.string.add_expense, R.string.save_contact, R.string.watermark,
             R.string.export_word, R.string.table_csv, R.string.export_images, R.string.share_images,
             R.string.protect, R.string.move_to_folder, R.string.rename
         )
@@ -435,6 +476,10 @@ class MainActivity : LockedActivity() {
                 R.string.stop_reading -> stopReading()
                 R.string.add_expense -> addExpense()
                 R.string.table_csv -> tableToCsv()
+                R.string.annotate -> editWith(AnnotateActivity::class.java, AnnotateActivity.EXTRA_ID)
+                R.string.filters -> chooseFilter()
+                R.string.save_contact -> offerContact(currentText, quiet = false)
+                R.string.watermark -> askWatermark()
             }
             true
         }
@@ -461,8 +506,12 @@ class MainActivity : LockedActivity() {
     private fun showHomeMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
         val m = popup.menu
+        m.add(0, R.string.scan_batch, 0, R.string.scan_batch)
+        m.add(0, R.string.scan_id_card, 0, R.string.scan_id_card)
+        m.add(0, R.string.scan_business_card, 0, R.string.scan_business_card)
         m.add(0, R.string.scan_code, 0, R.string.scan_code)
         m.add(0, R.string.expenses, 1, R.string.expenses)
+        m.add(1, R.string.ocr_language, 2, R.string.ocr_language)
         m.add(1, R.string.lock_toggle, 2, R.string.lock_toggle).apply {
             isCheckable = true
             isChecked = Lock.isEnabled(this@MainActivity)
@@ -474,6 +523,10 @@ class MainActivity : LockedActivity() {
         popup.setOnMenuItemClickListener {
             when (it.itemId) {
                 R.string.scan_code -> scanCode()
+                R.string.scan_batch -> startScan(CaptureMode.BATCH)
+                R.string.scan_id_card -> startScan(CaptureMode.ID_CARD)
+                R.string.scan_business_card -> startScan(CaptureMode.BUSINESS_CARD)
+                R.string.ocr_language -> chooseOcrLanguage()
                 R.string.expenses -> startActivity(Intent(this, ExpensesActivity::class.java))
                 R.string.lock_toggle -> toggleLock()
                 R.string.theme -> chooseTheme()
@@ -581,23 +634,21 @@ class MainActivity : LockedActivity() {
 
     // ---- Read aloud ----
 
-    /** French or English, guessed from common short words. */
-    private fun guessLocale(text: String): java.util.Locale {
-        val words = text.lowercase().split(Regex("[^\\p{L}']+"))
-        val fr = words.count { it in setOf("le", "la", "les", "des", "et", "est", "une", "du", "pour", "dans", "que", "qui", "avec") }
-        val en = words.count { it in setOf("the", "and", "is", "of", "to", "for", "with", "that", "this", "are", "you") }
-        return if (fr > en) java.util.Locale.FRENCH else if (en > fr) java.util.Locale.ENGLISH else java.util.Locale.getDefault()
-    }
-
     private fun readAloud() {
         val text = currentText.trim()
         if (text.isEmpty()) {
             toast(R.string.nothing_to_read)
             return
         }
+        background({ Lang.detect(text) }) { tag ->
+            readAloud(text, if (tag.isEmpty()) java.util.Locale.getDefault() else java.util.Locale.forLanguageTag(tag))
+        }
+    }
+
+    private fun readAloud(text: String, locale: java.util.Locale) {
         val ready = tts
         if (ready != null) {
-            speak(ready, text)
+            speak(ready, text, locale)
             return
         }
         tts = android.speech.tts.TextToSpeech(this) { status ->
@@ -612,13 +663,12 @@ class MainActivity : LockedActivity() {
                     @Deprecated("Deprecated in Java")
                     override fun onError(id: String?) { runOnUiThread { speaking = false } }
                 })
-                speak(engine, text)
+                speak(engine, text, locale)
             }
         }
     }
 
-    private fun speak(engine: android.speech.tts.TextToSpeech, text: String) {
-        val locale = guessLocale(text)
+    private fun speak(engine: android.speech.tts.TextToSpeech, text: String, locale: java.util.Locale) {
         if (engine.setLanguage(locale) < android.speech.tts.TextToSpeech.LANG_AVAILABLE) engine.setLanguage(java.util.Locale.getDefault())
         val max = android.speech.tts.TextToSpeech.getMaxSpeechInputLength() - 100
         val chunks = text.split(Regex("\\n\\s*\\n")).flatMap { it.chunked(max) }.filter { it.isNotBlank() }
@@ -633,6 +683,105 @@ class MainActivity : LockedActivity() {
     private fun stopReading() {
         tts?.stop()
         speaking = false
+    }
+
+    // ---- After a capture: batch naming, business cards, receipts ----
+
+    private fun afterCapture(scan: Scan, text: String, mode: CaptureMode) {
+        when (mode) {
+            CaptureMode.BATCH -> promptText(R.string.name_batch, scan.title) { name ->
+                if (name.isNotBlank()) background({ ScanStore.rename(scan, name.trim()) }) {
+                    current = it
+                    resultTitle.text = it.title
+                }
+            }
+            CaptureMode.BUSINESS_CARD -> offerContact(text, quiet = false)
+            else -> if (ReceiptParser.looksLikeReceipt(text)) {
+                com.google.android.material.snackbar.Snackbar
+                    .make(findViewById(android.R.id.content), R.string.receipt_detected, 8000)
+                    .setAction(R.string.add_expense) { addExpense() }
+                    .show()
+            }
+        }
+    }
+
+    /** Fills Android's new-contact screen with the name, phones, email and company found. */
+    private fun offerContact(text: String, quiet: Boolean) {
+        val c = Capture.parseContact(text)
+        if (c.phones.isEmpty() && c.emails.isEmpty() && c.name.isEmpty()) {
+            if (!quiet) toast(R.string.contact_none)
+            return
+        }
+        val summary = listOf(c.name, c.company, c.phones.joinToString("\n"), c.emails.joinToString("\n"))
+            .filter { it.isNotBlank() }.joinToString("\n")
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.save_contact)
+            .setMessage(summary)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.save) { _, _ ->
+                val i = Intent(android.provider.ContactsContract.Intents.Insert.ACTION).apply {
+                    type = android.provider.ContactsContract.RawContacts.CONTENT_TYPE
+                    if (c.name.isNotEmpty()) putExtra(android.provider.ContactsContract.Intents.Insert.NAME, c.name)
+                    if (c.company.isNotEmpty()) putExtra(android.provider.ContactsContract.Intents.Insert.COMPANY, c.company)
+                    c.phones.getOrNull(0)?.let { putExtra(android.provider.ContactsContract.Intents.Insert.PHONE, it) }
+                    c.phones.getOrNull(1)?.let { putExtra(android.provider.ContactsContract.Intents.Insert.SECONDARY_PHONE, it) }
+                    c.emails.getOrNull(0)?.let { putExtra(android.provider.ContactsContract.Intents.Insert.EMAIL, it) }
+                    c.emails.getOrNull(1)?.let { putExtra(android.provider.ContactsContract.Intents.Insert.SECONDARY_EMAIL, it) }
+                }
+                try {
+                    Lock.expectingReturn = true
+                    startActivity(i)
+                } catch (e: Exception) {
+                    toast(R.string.error_generic)
+                }
+            }
+            .show()
+    }
+
+    private fun chooseOcrLanguage() {
+        val labels = arrayOf(getString(R.string.ocr_auto), getString(R.string.ocr_latin), getString(R.string.ocr_chinese))
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.ocr_language)
+            .setSingleChoiceItems(labels, Prefs.ocrMode(this)) { d, which ->
+                d.dismiss()
+                Prefs.setOcrMode(this, which)
+            }
+            .show()
+    }
+
+    // ---- Filters and watermark ----
+
+    private fun chooseFilter() {
+        val scan = current ?: return
+        val labels = arrayOf(
+            getString(R.string.filter_magic), getString(R.string.filter_gray),
+            getString(R.string.filter_bw), getString(R.string.filter_original)
+        )
+        val kinds = intArrayOf(Filters.MAGIC, Filters.GRAY, Filters.BW, Filters.ORIGINAL)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.filters)
+            .setItems(labels) { _, which ->
+                saveTextNow()
+                toast(R.string.saving)
+                background({ Filters.applyToScan(this, scan, kinds[which]) }) { openScan(scan.id, keepTitle = true) }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun askWatermark() {
+        val scan = current ?: return
+        promptText(R.string.watermark, getString(R.string.watermark_default)) { text ->
+            if (text.isBlank()) return@promptText
+            background({ Exporter.saveWatermarked(this, scan.pdf, scan.title, text) }) { file ->
+                toast(R.string.watermark_saved)
+                try {
+                    Lock.expectingReturn = true
+                    startActivity(Intent.createChooser(Exporter.shareFileIntent(this, file, "application/pdf"), null))
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     // ---- Receipts ----
@@ -776,18 +925,44 @@ class MainActivity : LockedActivity() {
 
     // ---- Translate (on-device, ML Kit) ----
 
+    private val translateTargets = listOf("en", "fr", "zh")
+
+    private fun langName(tag: String) =
+        java.util.Locale.forLanguageTag(tag).getDisplayLanguage(resources.configuration.locales[0])
+            .replaceFirstChar { it.titlecase(resources.configuration.locales[0]) }
+
+    /** Detects the scan's language, then offers the other languages to translate into. */
     private fun chooseTranslation() {
         if (currentText.isBlank()) {
             toast(R.string.nothing_to_translate)
             return
         }
-        val labels = arrayOf(getString(R.string.translate_fr_en), getString(R.string.translate_en_fr))
+        val text = currentText
+        background({ Lang.detect(text) }) { tag ->
+            val code = Lang.translateCode(tag)
+            if (code == null) chooseSource() else chooseTarget(code, tag)
+        }
+    }
+
+    private fun chooseSource() {
         MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.translate)
-            .setItems(labels) { _, which ->
-                if (which == 0) translate(TranslateLanguage.FRENCH, TranslateLanguage.ENGLISH)
-                else translate(TranslateLanguage.ENGLISH, TranslateLanguage.FRENCH)
+            .setTitle(R.string.translate_from)
+            .setItems(translateTargets.map { langName(it) }.toTypedArray()) { _, which ->
+                val tag = translateTargets[which]
+                chooseTarget(Lang.translateCode(tag) ?: return@setItems, tag)
             }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun chooseTarget(sourceCode: String, sourceTag: String) {
+        val targets = translateTargets.filter { it != sourceTag }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(getString(R.string.translate_detected, langName(sourceTag)))
+            .setItems(targets.map { getString(R.string.translate_into, langName(it)) }.toTypedArray()) { _, which ->
+                translate(sourceCode, Lang.translateCode(targets[which]) ?: return@setItems)
+            }
+            .setNeutralButton(R.string.translate_other_source) { _, _ -> chooseSource() }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
