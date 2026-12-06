@@ -78,7 +78,11 @@ class MainActivity : AppCompatActivity() {
         actions = findViewById(R.id.actions)
 
         listOf(scanBtn, saveBtn, shareBtn, copyBtn).forEach { addPressFeedback(it) }
-        if (savedInstanceState == null) playIntro()
+        // Start the intro once the first frame is laid out, so it isn't lost behind the launch screen.
+        if (savedInstanceState == null) {
+            listOf(logo, findViewById(R.id.title), status, scanBtn).forEach { it.alpha = 0f }
+            logo.post { playIntro() }
+        }
 
         scanBtn.setOnClickListener { startScan() }
         saveBtn.setOnClickListener { savePdf() }
@@ -118,6 +122,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildSearchablePdf(pages: List<Uri>) {
         setBusy(true)
         setStatus(getString(R.string.reading_text, pages.size))
+        val started = System.currentTimeMillis()
         thread {
             try {
                 val doc = PdfDocument()
@@ -164,6 +169,10 @@ class MainActivity : AppCompatActivity() {
                 val file = File(dir, "scan.pdf")
                 file.outputStream().use { doc.writeTo(it) }
                 doc.close()
+
+                // Let the scan-line sweep play at least one full pass, even on fast single pages.
+                val elapsed = System.currentTimeMillis() - started
+                if (elapsed < 1800) Thread.sleep(1800 - elapsed)
 
                 runOnUiThread {
                     pdfFile = file
@@ -219,21 +228,21 @@ class MainActivity : AppCompatActivity() {
     /** Logo settles in, then the title, status and button rise into place one after another. */
     private fun playIntro() {
         logo.alpha = 0f
-        logo.scaleX = 0.85f
-        logo.scaleY = 0.85f
-        logo.animate().alpha(1f).scaleX(1f).scaleY(1f)
-            .setDuration(520).setInterpolator(OvershootInterpolator(1.2f)).start()
+        logo.scaleX = 0.8f
+        logo.scaleY = 0.8f
+        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(150)
+            .setDuration(650).setInterpolator(OvershootInterpolator(1.4f)).start()
 
         scanLine.scaleX = 0f
-        scanLine.animate().scaleX(1f).setStartDelay(260).setDuration(420)
+        scanLine.animate().scaleX(1f).setStartDelay(550).setDuration(550)
             .setInterpolator(DecelerateInterpolator()).start()
 
         val title = findViewById<View>(R.id.title)
         listOf(title, status, scanBtn).forEachIndexed { i, v ->
             v.alpha = 0f
-            v.translationY = 24f * resources.displayMetrics.density
+            v.translationY = 32f * resources.displayMetrics.density
             v.animate().alpha(1f).translationY(0f)
-                .setStartDelay(180L + i * 90L).setDuration(420)
+                .setStartDelay(400L + i * 120L).setDuration(550)
                 .setInterpolator(DecelerateInterpolator()).start()
         }
     }
@@ -244,7 +253,7 @@ class MainActivity : AppCompatActivity() {
         scanLine.animate().cancel()
         sweep?.cancel()
         sweep = ObjectAnimator.ofFloat(scanLine, View.TRANSLATION_Y, -travel, travel).apply {
-            duration = 900
+            duration = 750
             repeatMode = ValueAnimator.REVERSE
             repeatCount = ValueAnimator.INFINITE
             interpolator = AccelerateDecelerateInterpolator()

@@ -68,6 +68,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginBottom="12dp"
+        android:baselineAligned="false"
         android:orientation="horizontal"
         android:visibility="invisible">
 
@@ -95,11 +96,11 @@
         android:id="@+id/scanBtn"
         style="@style/Widget.Material3.Button"
         android:layout_width="match_parent"
-        android:layout_height="60dp"
+        android:layout_height="56dp"
         android:backgroundTint="@color/ink"
         android:fontFamily="sans-serif-medium"
         android:text="@string/scan"
         android:textColor="@color/bg"
         android:textSize="16sp"
-        app:cornerRadius="20dp" />
+        app:cornerRadius="16dp" />
 </LinearLayout>

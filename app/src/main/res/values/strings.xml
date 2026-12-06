@@ -3,10 +3,10 @@
     <string name="scan">Scan document</string>
     <string name="save">Save</string>
     <string name="share">Share</string>
-    <string name="copy_text">Copy text</string>
+    <string name="copy_text">Copy</string>
     <string name="ready">Point, scan, search.</string>
     <string name="reading_text">Reading %1$d page(s)…</string>
-    <string name="scan_done">%1$d page(s) ready, text searchable.</string>
+    <string name="scan_done">%1$d page(s) ready · text searchable</string>
     <string name="scan_done_no_text">%1$d page(s) ready. No text found.</string>
     <string name="saved">Saved to Downloads.</string>
     <string name="scan_again">Scan again</string>
