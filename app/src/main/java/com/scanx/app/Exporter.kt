@@ -1,0 +1,158 @@
+package com.scanx.app
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
+import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
+import java.io.File
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/** File exports. Every function here does disk work: call them off the main thread. */
+object Exporter {
+
+    private const val DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+    /** A file-name-safe version of the scan title. */
+    fun safeName(title: String): String =
+        title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().replace(' ', '_').ifEmpty { "ScanX" }.take(60)
+
+    private fun insertDownload(ctx: Context, name: String, mime: String, write: (OutputStream) -> Unit) {
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, mime)
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val resolver = ctx.contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("Could not create $name")
+        try {
+            resolver.openOutputStream(uri)?.use(write) ?: throw IllegalStateException("No stream")
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
+    }
+
+    fun savePdf(ctx: Context, pdf: File, title: String) =
+        insertDownload(ctx, "${safeName(title)}.pdf", "application/pdf") { out -> pdf.inputStream().use { it.copyTo(out) } }
+
+    /** Each page JPEG goes to Pictures/ScanX. */
+    fun saveImages(ctx: Context, pages: List<File>, title: String) {
+        val resolver = ctx.contentResolver
+        val base = safeName(title)
+        pages.forEachIndexed { i, page ->
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "${base}_${i + 1}.jpg")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/ScanX")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create image")
+            resolver.openOutputStream(uri)?.use { out -> page.inputStream().use { it.copyTo(out) } }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        }
+    }
+
+    fun uriFor(ctx: Context, file: File): Uri =
+        FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+
+    fun shareImagesIntent(ctx: Context, pages: List<File>): Intent {
+        val uris = ArrayList(pages.map { uriFor(ctx, it) })
+        return Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "image/jpeg"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    fun sharePdfIntent(ctx: Context, pdf: File, title: String, text: String): Intent =
+        Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uriFor(ctx, pdf))
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            if (text.isNotBlank()) putExtra(Intent.EXTRA_TEXT, text)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+    // ---- Word ----
+
+    private fun xmlEscape(s: String) = buildString {
+        for (c in s) when (c) {
+            '&' -> append("&amp;")
+            '<' -> append("&lt;")
+            '>' -> append("&gt;")
+            '"' -> append("&quot;")
+            '\'' -> append("&apos;")
+            else -> if (c == '\t' || c >= ' ') append(c) // drop control chars Word rejects
+        }
+    }
+
+    /** A minimal valid .docx: content types, package rels and one document part. */
+    fun writeDocx(text: String, out: OutputStream) {
+        val body = text.split('\n').joinToString("") { line ->
+            if (line.isEmpty()) "<w:p/>"
+            else "<w:p><w:r><w:t xml:space=\"preserve\">${xmlEscape(line)}</w:t></w:r></w:p>"
+        }
+        val parts = linkedMapOf(
+            "[Content_Types].xml" to
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
+                "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
+                "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
+                "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>" +
+                "</Types>",
+            "_rels/.rels" to
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>" +
+                "</Relationships>",
+            "word/document.xml" to
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
+                "<w:body>$body<w:sectPr/></w:body></w:document>"
+        )
+        ZipOutputStream(out).use { zip ->
+            parts.forEach { (name, xml) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(xml.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+    }
+
+    fun saveDocx(ctx: Context, text: String, title: String) =
+        insertDownload(ctx, "${safeName(title)}.docx", DOCX_MIME) { writeDocx(text, it) }
+
+    // ---- Password ----
+
+    /** Writes an AES-256 encrypted copy to Downloads; the original file is left untouched. */
+    fun saveProtectedPdf(ctx: Context, pdf: File, title: String, password: String) {
+        PDFBoxResourceLoader.init(ctx.applicationContext)
+        val tmp = File(ctx.cacheDir, "protected.pdf")
+        PDDocument.load(pdf).use { doc ->
+            val policy = StandardProtectionPolicy(password, password, AccessPermission())
+            policy.encryptionKeyLength = 256
+            doc.protect(policy)
+            doc.save(tmp)
+        }
+        try {
+            insertDownload(ctx, "${safeName(title)}_protected.pdf", "application/pdf") { out ->
+                tmp.inputStream().use { it.copyTo(out) }
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
+}

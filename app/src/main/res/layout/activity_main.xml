@@ -16,15 +16,29 @@
         android:paddingEnd="24dp"
         android:paddingBottom="28dp">
 
-        <TextView
+        <LinearLayout
             android:id="@+id/title"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:letterSpacing="0.06"
-            android:text="@string/app_name"
-            android:textColor="@color/ink"
-            android:textSize="20sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.06"
+                android:text="@string/app_name"
+                android:textColor="@color/ink"
+                android:textSize="20sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/historyBtn"
+                style="@style/ScanX.IconBtn"
+                android:contentDescription="@string/history"
+                app:icon="@drawable/ic_history" />
+        </LinearLayout>
 
         <FrameLayout
             android:layout_width="match_parent"
@@ -105,27 +119,29 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/backBtn"
-                style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:insetLeft="0dp"
-                android:insetTop="0dp"
-                android:insetRight="0dp"
-                android:insetBottom="0dp"
+                style="@style/ScanX.IconBtn"
                 android:contentDescription="@string/back"
-                app:backgroundTint="@color/tile"
-                app:cornerRadius="14dp"
-                app:icon="@drawable/ic_back"
-                app:iconTint="@color/ink" />
+                app:icon="@drawable/ic_back" />
 
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/resultTitle"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="14dp"
+                android:layout_marginEnd="12dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
                 android:text="@string/scan_complete"
                 android:textColor="@color/ink"
                 android:textSize="22sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/moreBtn"
+                style="@style/ScanX.IconBtn"
+                android:contentDescription="@string/more"
+                app:icon="@drawable/ic_more" />
         </LinearLayout>
 
         <!-- Page preview with its tag -->
@@ -196,23 +212,28 @@
                     android:text="@string/copy_text" />
             </LinearLayout>
 
-            <ScrollView
+            <EditText
+                android:id="@+id/recognized"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:layout_marginTop="8dp"
-                android:fadeScrollbars="true"
+                android:background="@null"
+                android:gravity="top|start"
+                android:hint="@string/text_hint"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine|textCapSentences"
+                android:lineSpacingExtra="4dp"
+                android:overScrollMode="ifContentScrolls"
+                android:paddingStart="0dp"
+                android:paddingTop="0dp"
                 android:paddingEnd="6dp"
-                android:scrollbarStyle="outsideOverlay">
-
-                <TextView
-                    android:id="@+id/recognized"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:lineSpacingExtra="4dp"
-                    android:textColor="@color/ink_soft"
-                    android:textIsSelectable="true"
-                    android:textSize="16sp" />
-            </ScrollView>
+                android:paddingBottom="0dp"
+                android:scrollbarStyle="outsideOverlay"
+                android:scrollbars="vertical"
+                android:textColor="@color/ink_soft"
+                android:textColorHint="@color/ink_muted"
+                android:textCursorDrawable="@null"
+                android:textSize="16sp" />
         </LinearLayout>
 
         <LinearLayout

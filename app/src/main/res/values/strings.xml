@@ -4,12 +4,15 @@
     <string name="scan_again">Scan again</string>
     <string name="scan_complete">Scan complete</string>
     <string name="back">Back</string>
+    <string name="more">More options</string>
+    <string name="history">History</string>
+    <string name="history_empty">No scans yet. Your scans will show up here.</string>
     <string name="save">Save</string>
     <string name="share">Share</string>
     <string name="copy">Copy</string>
     <string name="copy_text">Copy text</string>
     <string name="recognized_text">Recognized text</string>
-    <string name="no_text_found">No text was found on this scan.</string>
+    <string name="text_hint">No text was found. You can type here.</string>
     <string name="preview_desc">First page of your scan</string>
     <string name="ready">Ready to scan</string>
     <string name="ready_detail">Pages become searchable PDFs</string>
@@ -21,6 +24,39 @@
     <string name="copied">Text copied.</string>
     <string name="pdf_copied">PDF copied. Paste it into a chat or email.</string>
     <string name="error">Something went wrong. Make sure Google Play services is up to date.</string>
+    <string name="error_generic">Something went wrong. Please try again.</string>
+
+    <string name="export_images">Save pages as images</string>
+    <string name="share_images">Share pages as images</string>
+    <string name="export_word">Export as Word</string>
+    <string name="translate">Translate</string>
+    <string name="protect">Protect with password</string>
+    <string name="images_saved">Saved to Pictures/ScanX.</string>
+    <string name="word_saved">Word file saved to Downloads.</string>
+
+    <string name="translate_fr_en">French → English</string>
+    <string name="translate_en_fr">English → French</string>
+    <string name="translate_downloading">Downloading the language model. Wi‑Fi recommended.</string>
+    <string name="translating">Translating…</string>
+    <string name="translate_failed">Translation isn\'t available right now. Check your connection and Google Play services.</string>
+    <string name="translation">Translation</string>
+    <string name="replace_text">Replace text</string>
+    <string name="nothing_to_translate">There\'s no text to translate.</string>
+
+    <string name="protect_hint">Password</string>
+    <string name="protect_confirm_hint">Confirm password</string>
+    <string name="protect_note">A protected copy is saved to Downloads. The original stays unprotected.</string>
+    <string name="protect_action">Protect</string>
+    <string name="protect_mismatch">Passwords don\'t match, or are under 4 characters.</string>
+    <string name="protect_working">Encrypting…</string>
+    <string name="protected_saved">Protected PDF saved to Downloads.</string>
+
+    <string name="rename">Rename</string>
+    <string name="delete">Delete</string>
+    <string name="delete_confirm">Delete this scan? This can\'t be undone.</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="default_title">Scan %1$s</string>
     <plurals name="pages">
         <item quantity="one">%1$d page</item>
         <item quantity="other">%1$d pages</item>

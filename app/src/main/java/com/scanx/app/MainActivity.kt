@@ -4,7 +4,6 @@ import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -14,23 +13,33 @@ import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
-import android.provider.MediaStore
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ImageView
-import androidx.activity.OnBackPressedCallback
+import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
+import androidx.core.widget.doAfterTextChanged
 import com.google.android.gms.tasks.Tasks
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.TranslatorOptions
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
@@ -38,15 +47,15 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
 
-    private var pdfFile: File? = null
-    private var pageText: String = ""
+    /** The scan on screen, and its text as edited. Copy, Share, Save and every export use [currentText]. */
+    private var current: Scan? = null
+    private var currentText: String = ""
+    private var settingText = false
 
     // Home
     private lateinit var home: View
@@ -58,14 +67,17 @@ class MainActivity : AppCompatActivity() {
 
     // Result
     private lateinit var result: View
+    private lateinit var resultTitle: TextView
     private lateinit var preview: ImageView
     private lateinit var pageTag: TextView
-    private lateinit var recognized: TextView
+    private lateinit var recognized: EditText
     private lateinit var copyTextBtn: Button
-    private lateinit var copyBtn: Button
 
     private var sweep: ObjectAnimator? = null
     private val dp get() = resources.displayMetrics.density
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private val autoSave = Runnable { saveTextNow() }
 
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
@@ -75,6 +87,12 @@ class MainActivity : AppCompatActivity() {
             val scan = GmsDocumentScanningResult.fromActivityResultIntent(res.data)
             val pages = scan?.pages?.map { it.imageUri }.orEmpty()
             if (pages.isNotEmpty()) buildSearchablePdf(pages)
+        }
+
+    private val historyLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            val openId = res.data?.getStringExtra(HistoryActivity.EXTRA_OPEN_ID)
+            if (openId != null) openScan(openId) else refreshCurrent()
         }
 
     /** Back from the result screen returns home instead of closing the app. */
@@ -94,28 +112,41 @@ class MainActivity : AppCompatActivity() {
         scanBtn = findViewById(R.id.scanBtn)
 
         result = findViewById(R.id.result)
+        resultTitle = findViewById(R.id.resultTitle)
         preview = findViewById(R.id.preview)
         pageTag = findViewById(R.id.pageTag)
         recognized = findViewById(R.id.recognized)
         copyTextBtn = findViewById(R.id.copyTextBtn)
-        copyBtn = findViewById(R.id.copyBtn)
+        val copyBtn = findViewById<Button>(R.id.copyBtn)
         val saveBtn = findViewById<Button>(R.id.saveBtn)
         val shareBtn = findViewById<Button>(R.id.shareBtn)
         val scanAgainBtn = findViewById<Button>(R.id.scanAgainBtn)
         val backBtn = findViewById<Button>(R.id.backBtn)
+        val moreBtn = findViewById<Button>(R.id.moreBtn)
+        val historyBtn = findViewById<Button>(R.id.historyBtn)
 
         onBackPressedDispatcher.addCallback(this, backToHome)
 
-        listOf(scanBtn, saveBtn, shareBtn, copyBtn, copyTextBtn, scanAgainBtn, backBtn)
+        listOf(scanBtn, saveBtn, shareBtn, copyBtn, copyTextBtn, scanAgainBtn, backBtn, moreBtn, historyBtn)
             .forEach { addPressFeedback(it) }
 
         scanBtn.setOnClickListener { startScan() }
         scanAgainBtn.setOnClickListener { startScan() }
         backBtn.setOnClickListener { showHome() }
+        historyBtn.setOnClickListener { historyLauncher.launch(Intent(this, HistoryActivity::class.java)) }
         saveBtn.setOnClickListener { savePdf() }
         shareBtn.setOnClickListener { sharePdf() }
         copyTextBtn.setOnClickListener { copyText() }
         copyBtn.setOnClickListener { copyPdf() }
+        moreBtn.setOnClickListener { showMoreMenu(it) }
+
+        recognized.doAfterTextChanged { editable ->
+            if (settingText) return@doAfterTextChanged
+            currentText = editable?.toString().orEmpty()
+            copyTextBtn.isEnabled = currentText.isNotBlank()
+            main.removeCallbacks(autoSave)
+            main.postDelayed(autoSave, 700)
+        }
 
         // Start the intro once the first frame is laid out, so it isn't lost behind the launch screen.
         if (savedInstanceState == null) {
@@ -124,11 +155,57 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        main.removeCallbacks(autoSave)
+        saveTextNow()
+    }
+
     override fun onDestroy() {
         sweep?.cancel()
         recognizer.close()
+        io.shutdown()
         super.onDestroy()
     }
+
+    // ---- Background helper: work off the main thread, result or a friendly error back on it ----
+
+    private fun <T> background(work: () -> T, done: (T) -> Unit) {
+        io.execute {
+            val outcome = try {
+                Result.success(work())
+            } catch (e: Throwable) {
+                Result.failure(e)
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                outcome.onSuccess(done).onFailure { toast(R.string.error_generic) }
+            }
+        }
+    }
+
+    private fun toast(res: Int) = Toast.makeText(this, res, Toast.LENGTH_SHORT).show()
+
+    private fun saveTextNow() {
+        val scan = current ?: return
+        val text = currentText
+        io.execute {
+            try {
+                if (scan.dir.exists() && ScanStore.text(scan) != text) ScanStore.saveText(scan, text)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun setEditorText(text: String) {
+        settingText = true
+        recognized.setText(text)
+        settingText = false
+        currentText = text
+        copyTextBtn.isEnabled = text.isNotBlank()
+    }
+
+    // ---- Scanning ----
 
     private fun startScan() {
         val options = GmsDocumentScannerOptions.Builder()
@@ -149,21 +226,31 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Runs on-device OCR on each page and writes a PDF where the recognised text sits
-     * underneath the page image: the page looks the same, but its words can be searched,
-     * selected and copied in any PDF reader.
+     * Copies the pages into a new history folder, runs on-device OCR on each one and writes a PDF
+     * where the recognised text sits underneath the page image: the page looks the same, but its
+     * words can be searched, selected and copied in any PDF reader.
      */
     private fun buildSearchablePdf(pages: List<Uri>) {
+        saveTextNow()
         setBusy(true)
         setStatus(getString(R.string.reading), resources.getQuantityString(R.plurals.pages, pages.size, pages.size))
         val started = System.currentTimeMillis()
         thread {
+            var dir: File? = null
             try {
+                val (id, scanDir) = ScanStore.newDir(this)
+                dir = scanDir
                 val doc = PdfDocument()
                 val allText = StringBuilder()
                 var thumb: Bitmap? = null
-                pages.forEachIndexed { index, uri ->
-                    val bitmap = loadBitmap(uri) ?: return@forEachIndexed
+                var pageCount = 0
+                pages.forEach { uri ->
+                    val jpg = File(scanDir, "page_${pageCount + 1}.jpg")
+                    contentResolver.openInputStream(uri)?.use { input -> jpg.outputStream().use { input.copyTo(it) } }
+                        ?: return@forEach
+                    val bitmap = loadBitmap(jpg) ?: return@forEach
+                    val index = pageCount
+                    pageCount++
                     val text = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
 
                     // A4 width in PDF points; height keeps the page's own proportions.
@@ -192,10 +279,7 @@ class MainActivity : AppCompatActivity() {
                     canvas.drawBitmap(bitmap, 0f, 0f, null)
                     canvas.restore()
                     doc.finishPage(page)
-                    if (thumb == null) {
-                        val w = minOf(900, bitmap.width)
-                        thumb = Bitmap.createScaledBitmap(bitmap, w, bitmap.height * w / bitmap.width, true)
-                    }
+                    if (thumb == null) thumb = scaledCopy(bitmap, 900)
                     bitmap.recycle()
 
                     if (text.text.isNotBlank()) {
@@ -203,23 +287,25 @@ class MainActivity : AppCompatActivity() {
                         allText.append(text.text)
                     }
                 }
+                if (pageCount == 0) throw IllegalStateException("No pages")
 
-                val dir = File(cacheDir, "pdfs").apply { mkdirs() }
-                val file = File(dir, "scan.pdf")
-                file.outputStream().use { doc.writeTo(it) }
+                File(scanDir, "scan.pdf").outputStream().use { doc.writeTo(it) }
                 doc.close()
+                File(scanDir, "text.txt").writeText(allText.toString())
+                val date = id.toLong()
+                ScanStore.writeMeta(scanDir, ScanStore.defaultTitle(this, date), date, pageCount)
+                val scan = ScanStore.get(this, id) ?: throw IllegalStateException("Not saved")
 
                 // Let the scan-line sweep play at least one full pass, even on fast single pages.
                 val elapsed = System.currentTimeMillis() - started
                 if (elapsed < 1800) Thread.sleep(1800 - elapsed)
 
                 runOnUiThread {
-                    pdfFile = file
-                    pageText = allText.toString()
                     setBusy(false)
-                    showResult(thumb, pages.size)
+                    showResult(scan, allText.toString(), thumb, fresh = true)
                 }
             } catch (e: Exception) {
+                dir?.deleteRecursively()
                 runOnUiThread {
                     setBusy(false)
                     setStatus(getString(R.string.ready), getString(R.string.ready_detail))
@@ -230,13 +316,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Decodes a page image, downsampling very large scans to keep memory in check. */
-    private fun loadBitmap(uri: Uri): Bitmap? {
+    private fun loadBitmap(file: File, maxSide: Int = 2600): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        BitmapFactory.decodeFile(file.path, bounds)
+        if (bounds.outWidth <= 0) return null
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2600) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
+        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
+    private fun scaledCopy(bitmap: Bitmap, maxWidth: Int): Bitmap {
+        val w = minOf(maxWidth, bitmap.width)
+        return Bitmap.createScaledBitmap(bitmap, w, bitmap.height * w / bitmap.width, true)
     }
 
     private fun setBusy(busy: Boolean) {
@@ -254,37 +345,67 @@ class MainActivity : AppCompatActivity() {
 
     // ---- Screens ----
 
-    private fun showResult(thumb: Bitmap?, pageCount: Int) {
+    /** Opens a scan from history. */
+    private fun openScan(id: String) {
+        saveTextNow()
+        background({
+            val scan = ScanStore.get(this, id) ?: throw IllegalStateException("Missing scan")
+            val thumb = scan.pages.firstOrNull()?.let { loadBitmap(it, 1400) }
+            Triple(scan, ScanStore.text(scan), thumb)
+        }) { (scan, text, thumb) -> showResult(scan, text, thumb, fresh = false) }
+    }
+
+    /** After visiting history: drop a deleted scan, pick up a new title. */
+    private fun refreshCurrent() {
+        val scan = current ?: return
+        background({ ScanStore.get(this, scan.id) }) { latest ->
+            if (latest == null) {
+                current = null
+                if (result.visibility == View.VISIBLE) showHome()
+            } else {
+                current = latest
+                if (resultTitle.text != getString(R.string.scan_complete)) resultTitle.text = latest.title
+            }
+        }
+    }
+
+    private fun showResult(scan: Scan, text: String, thumb: Bitmap?, fresh: Boolean) {
+        current = scan
         preview.setImageBitmap(thumb)
-        val hasText = pageText.isNotBlank()
+        resultTitle.text = if (fresh) getString(R.string.scan_complete) else scan.title
         pageTag.text = getString(
             R.string.page_tag,
-            resources.getQuantityString(R.plurals.pages, pageCount, pageCount),
-            getString(if (hasText) R.string.text_found else R.string.no_text)
+            resources.getQuantityString(R.plurals.pages, scan.pageCount, scan.pageCount),
+            getString(if (text.isNotBlank()) R.string.text_found else R.string.no_text)
         )
-        recognized.text = if (hasText) pageText else getString(R.string.no_text_found)
-        recognized.alpha = if (hasText) 1f else 0.6f
-        copyTextBtn.isEnabled = hasText
-        copyBtn.isEnabled = true
+        setEditorText(text)
+        recognized.scrollTo(0, 0)
 
-        home.animate().alpha(0f).setDuration(180).withEndAction {
+        val enter = {
             home.visibility = View.GONE
             result.visibility = View.VISIBLE
+            result.alpha = 1f
             backToHome.isEnabled = true
             // Header, preview, text box, tiles and button rise in one after another.
-            val parts = listOf(R.id.resultHeader, R.id.previewCard, R.id.textCard, R.id.tiles, R.id.scanAgainBtn)
+            listOf(R.id.resultHeader, R.id.previewCard, R.id.textCard, R.id.tiles, R.id.scanAgainBtn)
                 .map { findViewById<View>(it) }
-            parts.forEachIndexed { i, v ->
-                v.alpha = 0f
-                v.translationY = 24f * dp
-                v.animate().alpha(1f).translationY(0f)
-                    .setStartDelay(i * 70L).setDuration(380)
-                    .setInterpolator(DecelerateInterpolator()).start()
-            }
-        }.start()
+                .forEachIndexed { i, v ->
+                    v.alpha = 0f
+                    v.translationY = 24f * dp
+                    v.animate().alpha(1f).translationY(0f)
+                        .setStartDelay(i * 70L).setDuration(380)
+                        .setInterpolator(DecelerateInterpolator()).start()
+                }
+        }
+        if (home.visibility == View.VISIBLE) home.animate().alpha(0f).setDuration(180).withEndAction(enter).start()
+        else enter()
     }
 
     private fun showHome() {
+        main.removeCallbacks(autoSave)
+        saveTextNow()
+        recognized.clearFocus()
+        hideKeyboard()
         backToHome.isEnabled = false
         setStatus(getString(R.string.ready), getString(R.string.ready_detail))
         result.animate().alpha(0f).setDuration(160).withEndAction {
@@ -294,6 +415,204 @@ class MainActivity : AppCompatActivity() {
             home.alpha = 0f
             home.animate().alpha(1f).setDuration(260).start()
         }.start()
+    }
+
+    private fun hideKeyboard() {
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(recognized.windowToken, 0)
+    }
+
+    // ---- More menu ----
+
+    private fun showMoreMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        val items = listOf(
+            R.string.export_images, R.string.share_images, R.string.export_word,
+            R.string.translate, R.string.protect, R.string.rename
+        )
+        items.forEachIndexed { i, res -> popup.menu.add(0, res, i, res) }
+        popup.setOnMenuItemClickListener {
+            when (it.itemId) {
+                R.string.export_images -> saveImages()
+                R.string.share_images -> shareImages()
+                R.string.export_word -> exportWord()
+                R.string.translate -> chooseTranslation()
+                R.string.protect -> askPassword()
+                R.string.rename -> renameCurrent()
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun saveImages() {
+        val scan = current ?: return
+        background({ Exporter.saveImages(this, scan.pages, scan.title) }) { toast(R.string.images_saved) }
+    }
+
+    private fun shareImages() {
+        val scan = current ?: return
+        try {
+            startActivity(Intent.createChooser(Exporter.shareImagesIntent(this, scan.pages), null))
+        } catch (e: Exception) {
+            toast(R.string.error_generic)
+        }
+    }
+
+    private fun exportWord() {
+        val scan = current ?: return
+        val text = currentText
+        background({ Exporter.saveDocx(this, text, scan.title) }) { toast(R.string.word_saved) }
+    }
+
+    private fun renameCurrent() {
+        val scan = current ?: return
+        promptText(R.string.rename, scan.title) { title ->
+            background({ ScanStore.rename(scan, title) }) { renamed ->
+                current = renamed
+                resultTitle.text = renamed.title
+            }
+        }
+    }
+
+    /** A small dialog with one text field; calls [onOk] with non-blank input. */
+    private fun promptText(titleRes: Int, initial: String, onOk: (String) -> Unit) {
+        val input = EditText(this).apply {
+            setText(initial)
+            setSelectAllOnFocus(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        val box = LinearLayout(this).apply {
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            addView(input, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(titleRes)
+            .setView(box)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val value = input.text.toString().trim()
+                if (value.isNotEmpty()) onOk(value)
+            }
+            .show()
+        input.requestFocus()
+    }
+
+    // ---- Translate (on-device, ML Kit) ----
+
+    private fun chooseTranslation() {
+        if (currentText.isBlank()) {
+            toast(R.string.nothing_to_translate)
+            return
+        }
+        val labels = arrayOf(getString(R.string.translate_fr_en), getString(R.string.translate_en_fr))
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.translate)
+            .setItems(labels) { _, which ->
+                if (which == 0) translate(TranslateLanguage.FRENCH, TranslateLanguage.ENGLISH)
+                else translate(TranslateLanguage.ENGLISH, TranslateLanguage.FRENCH)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun translate(from: String, to: String) {
+        val source = currentText
+        val translator = try {
+            Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build())
+        } catch (e: Exception) {
+            toast(R.string.translate_failed)
+            return
+        }
+        var cancelled = false
+        val progress = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.translate)
+            .setMessage(R.string.translate_downloading)
+            .setCancelable(false)
+            .setNegativeButton(R.string.cancel) { _, _ -> cancelled = true }
+            .show()
+
+        val fail = { _: Exception ->
+            if (!isFinishing) {
+                progress.dismiss()
+                if (!cancelled) Toast.makeText(this, R.string.translate_failed, Toast.LENGTH_LONG).show()
+            }
+            translator.close()
+        }
+        try {
+            translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                .addOnSuccessListener {
+                    if (cancelled) { translator.close(); return@addOnSuccessListener }
+                    progress.setMessage(getString(R.string.translating))
+                    translator.translate(source)
+                        .addOnSuccessListener { translated ->
+                            progress.dismiss()
+                            translator.close()
+                            if (!cancelled && !isFinishing) showTranslation(translated)
+                        }
+                        .addOnFailureListener(fail)
+                }
+                .addOnFailureListener(fail)
+        } catch (e: Exception) {
+            fail(e)
+        }
+    }
+
+    private fun showTranslation(translated: String) {
+        val view = TextView(this).apply {
+            text = translated
+            setTextIsSelectable(true)
+            textSize = 16f
+            setTextColor(getColor(R.color.ink_soft))
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(view) }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.translation)
+            .setView(scroll)
+            .setNegativeButton(R.string.cancel, null)
+            .setNeutralButton(R.string.copy) { _, _ -> copyToClipboard(translated) }
+            .setPositiveButton(R.string.replace_text) { _, _ ->
+                recognized.setText(translated) // goes through the watcher, so it is auto-saved
+            }
+            .show()
+    }
+
+    // ---- Password protection (PDFBox, AES-256) ----
+
+    private fun askPassword() {
+        val scan = current ?: return
+        fun field(hint: Int) = EditText(this).apply {
+            setHint(hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val pass = field(R.string.protect_hint)
+        val confirm = field(R.string.protect_confirm_hint)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            addView(pass)
+            addView(confirm)
+        }
+        val dialog: AlertDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.protect)
+            .setMessage(R.string.protect_note)
+            .setView(box)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.protect_action, null)
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val pw = pass.text.toString()
+            if (pw.length < 4 || pw != confirm.text.toString()) {
+                toast(R.string.protect_mismatch)
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            toast(R.string.protect_working)
+            background({ Exporter.saveProtectedPdf(this, scan.pdf, scan.title, pw) }) {
+                toast(R.string.protected_saved)
+            }
+        }
     }
 
     // ---- Motion: short, quiet, and always ending at rest. ----
@@ -366,51 +685,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---- Actions ----
+    // ---- Save / Share / Copy ----
 
     private fun savePdf() {
-        val src = pdfFile ?: return
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, "ScanX_$stamp.pdf")
-            put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-        }
-        val dest = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-        if (dest == null) {
-            Toast.makeText(this, R.string.error, Toast.LENGTH_LONG).show()
-            return
-        }
-        src.inputStream().use { input ->
-            contentResolver.openOutputStream(dest)?.use { output -> input.copyTo(output) }
-        }
-        Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show()
+        val scan = current ?: return
+        background({ Exporter.savePdf(this, scan.pdf, scan.title) }) { toast(R.string.saved) }
     }
 
+    /** Shares the PDF, with the edited text as the message body for apps that show one. */
     private fun sharePdf() {
-        val file = pdfFile ?: return
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val scan = current ?: return
+        try {
+            startActivity(Intent.createChooser(Exporter.sharePdfIntent(this, scan.pdf, scan.title, currentText), null))
+        } catch (e: Exception) {
+            toast(R.string.error_generic)
         }
-        startActivity(Intent.createChooser(intent, null))
+    }
+
+    private fun copyToClipboard(text: String) {
+        getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("ScanX text", text))
+        toast(R.string.copied)
     }
 
     private fun copyText() {
-        if (pageText.isBlank()) return
-        val clipboard = getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newPlainText("ScanX text", pageText))
-        Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
+        if (currentText.isNotBlank()) copyToClipboard(currentText)
     }
 
     /** Copies the PDF itself, so it can be pasted into apps that accept files. */
     private fun copyPdf() {
-        val file = pdfFile ?: return
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-        val clipboard = getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newUri(contentResolver, "ScanX PDF", uri))
-        Toast.makeText(this, R.string.pdf_copied, Toast.LENGTH_SHORT).show()
+        val scan = current ?: return
+        try {
+            val uri = Exporter.uriFor(this, scan.pdf)
+            getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newUri(contentResolver, "ScanX PDF", uri))
+            toast(R.string.pdf_copied)
+        } catch (e: Exception) {
+            toast(R.string.error_generic)
+        }
     }
 }

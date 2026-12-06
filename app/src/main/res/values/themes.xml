@@ -3,7 +3,16 @@
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
-        <item name="colorPrimary">@color/ink</item>
-        <item name="colorOnPrimary">@color/bg</item>
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorOnPrimary">@color/ink</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="android:textColorHighlight">@color/accent_soft</item>
+        <item name="materialAlertDialogTheme">@style/ScanX.Dialog</item>
+    </style>
+
+    <style name="ScanX.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorSurfaceContainerHigh">@color/surface</item>
     </style>
 </resources>
