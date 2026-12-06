@@ -483,6 +483,7 @@ class MainActivity : LockedActivity() {
             }
             true
         }
+        withIcons(popup)
         popup.show()
     }
 
@@ -498,6 +499,36 @@ class MainActivity : LockedActivity() {
             FolderPicker.show(this, names, scan.folder) { chosen ->
                 background({ ScanStore.setFolder(scan, chosen) }) { current = it }
             }
+        }
+    }
+
+    /** Menu icons: one line-icon per action, tinted to the text colour. */
+    private val menuIcons = mapOf(
+        R.string.scan_batch to R.drawable.m_batch, R.string.scan_id_card to R.drawable.m_id,
+        R.string.scan_business_card to R.drawable.m_card, R.string.scan_code to R.drawable.m_qr,
+        R.string.expenses to R.drawable.m_receipt, R.string.ocr_language to R.drawable.m_lang_text,
+        R.string.lock_toggle to R.drawable.m_lock, R.string.theme to R.drawable.m_theme,
+        R.string.language to R.drawable.m_globe, R.string.backup to R.drawable.m_backup,
+        R.string.restore to R.drawable.m_restore, R.string.read_aloud to R.drawable.m_speaker,
+        R.string.stop_reading to R.drawable.m_stop, R.string.manage_pages to R.drawable.m_grid,
+        R.string.annotate to R.drawable.m_pen, R.string.filters to R.drawable.m_filter,
+        R.string.sign to R.drawable.m_sign, R.string.translate to R.drawable.m_translate,
+        R.string.add_expense to R.drawable.m_receipt, R.string.save_contact to R.drawable.m_contact,
+        R.string.watermark to R.drawable.m_watermark, R.string.export_word to R.drawable.m_doc,
+        R.string.table_csv to R.drawable.m_table, R.string.export_images to R.drawable.m_image,
+        R.string.share_images to R.drawable.m_share, R.string.protect to R.drawable.m_lock,
+        R.string.move_to_folder to R.drawable.m_folder, R.string.rename to R.drawable.m_rename
+    )
+
+    private fun withIcons(popup: PopupMenu) {
+        try {
+            val tint = android.content.res.ColorStateList.valueOf(getColor(R.color.ink))
+            for (i in 0 until popup.menu.size()) {
+                val item = popup.menu.getItem(i)
+                menuIcons[item.itemId]?.let { item.setIcon(it); item.iconTintList = tint }
+            }
+            popup.setForceShowIcon(true)
+        } catch (_: Exception) {
         }
     }
 
@@ -543,6 +574,7 @@ class MainActivity : LockedActivity() {
             }
             true
         }
+        withIcons(popup)
         popup.show()
     }
 
