@@ -1044,12 +1044,17 @@ class MainActivity : LockedActivity() {
     // ---- Open and export documents ----
 
     /**
-     * Opens one file. Images (and PDFs without real text) are read with OCR as before; HTML
+     * Opens one file. PDFs with real text keep it (see importPdf); images and image-only PDFs are
+     * read with OCR as before; HTML
      * Word (.docx) and Excel (.xlsx, first sheet) become a scan whose pages are its text laid out on A4. A damaged file only shows a message.
      */
     private fun openDocument(uri: Uri) {
         io.execute {
             val kind = try { Formats.detect(this, uri) } catch (_: Exception) { null }
+            if (kind == DocKind.PDF) {
+                runOnUiThread { if (!isFinishing && !isDestroyed) importPdf(uri) }
+                return@execute
+            }
             val text = try {
                 if (kind == null) throw IllegalStateException("Unknown")
                 Formats.readText(this, uri, kind)
@@ -1061,6 +1066,56 @@ class MainActivity : LockedActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (text == null) buildSearchablePdf(listOf(uri))
                 else importText(text, Formats.displayName(this, uri).substringBeforeLast('.'))
+            }
+        }
+    }
+
+    /**
+     * A PDF with real text keeps it: pages are rendered for the preview, the extracted text is used
+     * as is, and the original file stays the scan's PDF. Image-only PDFs go through OCR instead.
+     */
+    private fun importPdf(uri: Uri) {
+        saveTextNow()
+        stopReading()
+        setBusy(true)
+        val name = Formats.displayName(this, uri).substringBeforeLast('.')
+        setStatus(getString(R.string.opening), name)
+        thread {
+            val work = File(cacheDir, "incoming").apply { deleteRecursively(); mkdirs() }
+            try {
+                val raw = File(work, "source.pdf")
+                contentResolver.openInputStream(uri)?.use { input -> raw.outputStream().use { input.copyTo(it) } }
+                    ?: throw IllegalStateException("No stream")
+                val texts = Formats.pdfPageTexts(this, raw)
+                if (texts == null) {
+                    work.deleteRecursively()
+                    runOnUiThread { setBusy(false); buildSearchablePdf(listOf(uri)) }
+                    return@thread
+                }
+                val images = Capture.toPageFiles(this, listOf(Uri.fromFile(raw)), work)
+                if (images.isEmpty()) throw IllegalStateException("No pages")
+                var thumb: Bitmap? = null
+                val read = images.mapIndexed { i, jpg ->
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(jpg.path, bounds)
+                    if (thumb == null) thumb = Ocr.loadBitmap(jpg, 900)
+                    jpg to PageOcr(bounds.outWidth, bounds.outHeight, texts.getOrNull(i).orEmpty(), emptyList())
+                }
+                val text = texts.joinToString("\n\n").trim()
+                val scan = ScanStore.create(this, read, text = text, title = name.ifBlank { null })
+                raw.copyTo(scan.pdf, overwrite = true) // the original already has selectable text
+                work.deleteRecursively()
+                runOnUiThread {
+                    setBusy(false)
+                    showResult(scan, text, thumb, fresh = true)
+                }
+            } catch (e: Exception) {
+                work.deleteRecursively()
+                runOnUiThread {
+                    setBusy(false)
+                    setStatus(getString(R.string.ready), getString(R.string.ready_detail))
+                    toast(R.string.cant_open)
+                }
             }
         }
     }

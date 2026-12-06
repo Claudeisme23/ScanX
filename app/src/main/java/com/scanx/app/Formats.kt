@@ -92,6 +92,27 @@ object Formats {
         return out.toByteArray()
     }
 
+    // ---- PDF text ----
+
+    /**
+     * The real text of each page, when the PDF has some (made by a word processor, or already
+     * searchable). Null when it is image-only, locked or damaged, so the caller falls back to OCR.
+     */
+    fun pdfPageTexts(ctx: Context, pdf: File): List<String>? = try {
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx.applicationContext)
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(pdf).use { doc ->
+            val stripper = com.tom_roush.pdfbox.text.PDFTextStripper().apply { sortByPosition = true }
+            val pages = (1..doc.numberOfPages).map { n ->
+                stripper.startPage = n
+                stripper.endPage = n
+                stripper.getText(doc).lines().joinToString("\n") { it.trimEnd() }.trim()
+            }
+            val chars = pages.sumOf { p -> p.count { it.isLetterOrDigit() } }
+            // A few stray characters per page (page numbers, a stamp) still means "scanned".
+            if (pages.isEmpty() || chars < 20 || chars < pages.size * 10) null else pages
+        }
+    } catch (_: Throwable) { null }
+
     // ---- Zip containers (docx, xlsx) ----
 
     /** Office files are zips; tell them apart by the part inside. */
