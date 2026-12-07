@@ -15,7 +15,7 @@ android {
         versionName = "1.0"
         // English and French are the app's languages; drop the other locales libraries bring in.
         resourceConfigurations += listOf("en", "fr")
-        // Phones run ARM; the x86 libraries libraries ship are only for emulators.
+        // Phones run ARM; the x86 libraries that dependencies ship are only for emulators.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     // Release signing reads the keystore from environment variables set by the CI workflow
@@ -51,7 +51,11 @@ android {
     packaging {
         resources {
             excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.kotlin_module")
+            // Post-quantum tables from BouncyCastle; PDF passwords use AES, which doesn't read these.
+            excludes += setOf("org/bouncycastle/pqc/**")
         }
+        // Store the translator's native library compressed: a much smaller download, unpacked once at install.
+        jniLibs { useLegacyPackaging = true }
     }
 }
 
