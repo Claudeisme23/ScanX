@@ -47,6 +47,18 @@ class NoteActivity : LockedActivity() {
             if (pages.isNotEmpty()) readPages(pages)
         }
 
+    private val cameraLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            if (res.resultCode != RESULT_OK) return@registerForActivityResult
+            val pages = CameraScanActivity.pageFiles(res.data).map { android.net.Uri.fromFile(it) }
+            if (pages.isNotEmpty()) readPages(pages)
+        }
+
+    private fun ownCamera() {
+        try { cameraLauncher.launch(CameraScanActivity.pagesIntent(this, 10)) }
+        catch (_: Exception) { Toast.makeText(this, R.string.error_generic, Toast.LENGTH_LONG).show() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_note)
@@ -223,6 +235,7 @@ class NoteActivity : LockedActivity() {
 
     private fun scanIn() {
         if (busy) return
+        if (!CameraScanActivity.hasPlayServices(this)) { ownCamera(); return }
         val options = GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
             .setPageLimit(10)
@@ -235,7 +248,7 @@ class NoteActivity : LockedActivity() {
                 Lock.expectingReturn = true
                 scanLauncher.launch(IntentSenderRequest.Builder(sender).build())
             }
-            .addOnFailureListener { Toast.makeText(this, R.string.error, Toast.LENGTH_LONG).show() }
+            .addOnFailureListener { ownCamera() }
     }
 
     /** Reads the scanned pages and inserts their text where the cursor is. */

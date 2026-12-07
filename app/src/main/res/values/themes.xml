@@ -39,4 +39,11 @@
         <item name="colorSurfaceContainerHigh">@color/surface</item>
         <item name="android:windowAnimationStyle">@style/ScanX.DialogMotion</item>
     </style>
+    <style name="Theme.ScanX.Camera" parent="Theme.ScanX">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
 </resources>

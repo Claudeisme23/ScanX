@@ -414,4 +414,14 @@
     <string name="note_delete_title">Supprimer cette note ?</string>
     <string name="opt_note">Note</string>
     <string name="opt_note_sub">Écrivez, ou numérisez du texte</string>
+    <string name="cam_torch">Lampe torche</string>
+    <string name="cam_capture">Prendre la photo</string>
+    <string name="cam_hint_page">Cadrez toute la page</string>
+    <string name="cam_hint_code">Visez un code QR ou un code-barres</string>
+    <string name="cam_adjust">Faites glisser les coins sur les bords de la page</string>
+    <string name="cam_retake">Reprendre</string>
+    <string name="cam_keep">Garder la page</string>
+    <string name="cam_done">Terminé</string>
+    <string name="cam_permission">ScanX a besoin de l\'appareil photo pour numériser. Autorisez-le dans les Paramètres.</string>
+    <string name="cam_failed">L\'appareil photo n\'a pas pu prendre la photo. Réessayez.</string>
 </resources>

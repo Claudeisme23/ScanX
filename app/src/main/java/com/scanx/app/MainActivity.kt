@@ -99,6 +99,35 @@ class MainActivity : LockedActivity() {
     private val main = Handler(Looper.getMainLooper())
     private val autoSave = Runnable { saveTextNow() }
 
+    /** ScanX's own camera, for phones without Google Play services. */
+    private val cameraLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            if (res.resultCode != RESULT_OK) return@registerForActivityResult
+            val pages = CameraScanActivity.pageFiles(res.data).map { Uri.fromFile(it) }
+            if (pages.isNotEmpty()) buildSearchablePdf(pages, captureMode)
+        }
+
+    private val codeLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            val d = res.data
+            if (res.resultCode != RESULT_OK || d == null) return@registerForActivityResult
+            val raw = d.getStringExtra(CameraScanActivity.RESULT_CODE_RAW) ?: return@registerForActivityResult
+            val ssid = d.getStringExtra(CameraScanActivity.RESULT_WIFI_SSID)
+            showCodeParts(raw, d.getStringExtra(CameraScanActivity.RESULT_CODE_URL),
+                d.getIntExtra(CameraScanActivity.RESULT_CODE_FORMAT, 0),
+                ssid != null || d.getStringExtra(CameraScanActivity.RESULT_WIFI_PASS) != null,
+                ssid, d.getStringExtra(CameraScanActivity.RESULT_WIFI_PASS))
+        }
+
+    private fun openOwnCamera(mode: CaptureMode) {
+        captureMode = mode
+        try {
+            cameraLauncher.launch(CameraScanActivity.pagesIntent(this, mode.pageLimit))
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.error_generic, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private val scanLauncher =
         registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
             if (res.resultCode != RESULT_OK) return@registerForActivityResult
@@ -429,6 +458,7 @@ class MainActivity : LockedActivity() {
 
     private fun startScan(mode: CaptureMode = CaptureMode.NORMAL) {
         captureMode = mode
+        if (!CameraScanActivity.hasPlayServices(this)) { openOwnCamera(mode); return }
         val options = GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
             .setPageLimit(mode.pageLimit)
@@ -442,9 +472,8 @@ class MainActivity : LockedActivity() {
                 Lock.expectingReturn = true
                 scanLauncher.launch(IntentSenderRequest.Builder(sender).build())
             }
-            .addOnFailureListener {
-                Toast.makeText(this, R.string.error, Toast.LENGTH_LONG).show()
-            }
+            // Play services is there but its scanner can't run (module missing or blocked): use our own camera.
+            .addOnFailureListener { openOwnCamera(mode) }
     }
 
     /**
@@ -1161,25 +1190,31 @@ class MainActivity : LockedActivity() {
     // ---- QR and barcodes ----
 
     private fun scanCode() {
+        val ownCodes = { try { codeLauncher.launch(CameraScanActivity.codesIntent(this)) } catch (_: Exception) { toast(R.string.code_failed) } }
+        if (!CameraScanActivity.hasPlayServices(this)) { ownCodes(); return }
         try {
             Lock.expectingReturn = true
             com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this).startScan()
                 .addOnSuccessListener { showCode(it) }
-                .addOnFailureListener { toast(R.string.code_failed) }
+                .addOnCanceledListener { }
+                .addOnFailureListener { ownCodes() }
         } catch (e: Exception) {
-            toast(R.string.code_failed)
+            ownCodes()
         }
     }
 
     private fun showCode(code: com.google.mlkit.vision.barcode.common.Barcode) {
         val raw = code.rawValue ?: code.displayValue ?: return
-        val url = code.url?.url ?: raw.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-        val wifi = code.wifi
+        showCodeParts(raw, code.url?.url, code.format, code.wifi != null, code.wifi?.ssid, code.wifi?.password)
+    }
+
+    private fun showCodeParts(raw: String, codeUrl: String?, format: Int, isWifi: Boolean, ssid: String?, pass: String?) {
+        val url = codeUrl ?: raw.takeIf { it.startsWith("http://") || it.startsWith("https://") }
         val (title, body, copyValue) = when {
-            wifi != null -> Triple(getString(R.string.code_wifi),
-                getString(R.string.code_wifi_value, wifi.ssid.orEmpty(), wifi.password.orEmpty()), wifi.password ?: raw)
+            isWifi -> Triple(getString(R.string.code_wifi),
+                getString(R.string.code_wifi_value, ssid.orEmpty(), pass.orEmpty()), pass ?: raw)
             url != null -> Triple(getString(R.string.code_link), url, url)
-            code.format in listOf(
+            format in listOf(
                 com.google.mlkit.vision.barcode.common.Barcode.FORMAT_EAN_13,
                 com.google.mlkit.vision.barcode.common.Barcode.FORMAT_EAN_8,
                 com.google.mlkit.vision.barcode.common.Barcode.FORMAT_UPC_A,

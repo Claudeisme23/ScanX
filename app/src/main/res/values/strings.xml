@@ -417,4 +417,14 @@
     <string name="note_delete_title">Delete this note?</string>
     <string name="opt_note">Note</string>
     <string name="opt_note_sub">Write, or scan text into it</string>
+    <string name="cam_torch">Flashlight</string>
+    <string name="cam_capture">Take photo</string>
+    <string name="cam_hint_page">Fit the page in view</string>
+    <string name="cam_hint_code">Point at a QR code or barcode</string>
+    <string name="cam_adjust">Drag the corners to the page edges</string>
+    <string name="cam_retake">Retake</string>
+    <string name="cam_keep">Keep page</string>
+    <string name="cam_done">Done</string>
+    <string name="cam_permission">ScanX needs the camera to scan. You can allow it in Settings.</string>
+    <string name="cam_failed">The camera couldn\'t take that photo. Try again.</string>
 </resources>
