@@ -394,4 +394,24 @@
     <string name="reminder_need_permission">Autorisez les notifications de ScanX pour recevoir les rappels.</string>
     <string name="reminder_channel">Rappels</string>
     <string name="reminder_locked">Rappel d\'un document verrouillé</string>
+    <string name="notes">Notes</string>
+    <string name="notes_search">Rechercher dans les notes</string>
+    <string name="notes_empty">Aucune note. Créez-en une, ou numérisez du papier dans une note.</string>
+    <string name="notes_no_match">Aucune note ne correspond.</string>
+    <string name="note_new">Nouvelle note</string>
+    <string name="note_untitled">Note sans titre</string>
+    <string name="note_title_hint">Titre</string>
+    <string name="note_body_hint">Commencez à écrire</string>
+    <string name="note_saved_at">Enregistré %1$s</string>
+    <string name="note_scan_in">Numériser dans la note</string>
+    <string name="note_reading">Lecture des pages…</string>
+    <string name="note_no_text">Aucun texte trouvé sur ces pages.</string>
+    <string name="note_pin">Épingler en haut</string>
+    <string name="note_unpin">Désépingler</string>
+    <string name="note_pinned_meta">Épinglée · %1$s</string>
+    <string name="note_save_as_scan">Enregistrer en PDF</string>
+    <string name="note_saved_as_scan">Enregistré avec vos documents.</string>
+    <string name="note_delete_title">Supprimer cette note ?</string>
+    <string name="opt_note">Note</string>
+    <string name="opt_note_sub">Écrivez, ou numérisez du texte</string>
 </resources>

@@ -927,6 +927,9 @@ class MainActivity : LockedActivity() {
             Triple(R.string.opt_id, R.string.opt_id_sub) { startScan(CaptureMode.ID_CARD) },
             Triple(R.string.opt_receipt, R.string.opt_receipt_sub) { receiptNext = true; startScan() },
             Triple(R.string.opt_qr, R.string.opt_qr_sub) { scanCode() },
+            Triple(R.string.opt_note, R.string.opt_note_sub) {
+                historyLauncher.launch(Intent(this, NotesActivity::class.java).putExtra(NotesActivity.EXTRA_NEW, true))
+            },
             Triple(R.string.opt_import, R.string.opt_import_sub) {
                 try {
                     Lock.expectingReturn = true
@@ -1055,6 +1058,7 @@ class MainActivity : LockedActivity() {
         val m = popup.menu
         m.add(0, R.string.scan_business_card, 0, R.string.scan_business_card)
         m.add(0, R.string.manage_scans, 0, R.string.manage_scans)
+        m.add(0, R.string.notes, 0, R.string.notes)
         m.add(0, R.string.expenses, 1, R.string.expenses)
         m.add(0, R.string.vocabulary, 1, R.string.vocabulary)
         m.add(0, R.string.trash, 1, R.string.trash)
@@ -1091,6 +1095,7 @@ class MainActivity : LockedActivity() {
                 R.string.feedback -> sendFeedback()
                 R.string.tour -> Tour.show(this)
                 R.string.manage_scans -> historyLauncher.launch(Intent(this, HistoryActivity::class.java))
+                R.string.notes -> historyLauncher.launch(Intent(this, NotesActivity::class.java))
                 R.string.open_file -> try {
                     Lock.expectingReturn = true
                     openFileLauncher.launch(DocKind.openable)

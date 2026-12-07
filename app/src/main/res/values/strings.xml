@@ -397,4 +397,24 @@
     <string name="reminder_need_permission">Allow notifications for ScanX to get reminders.</string>
     <string name="reminder_channel">Reminders</string>
     <string name="reminder_locked">Reminder from a locked scan</string>
+    <string name="notes">Notes</string>
+    <string name="notes_search">Search notes</string>
+    <string name="notes_empty">No notes yet. Start one, or scan paper into a note.</string>
+    <string name="notes_no_match">No notes match.</string>
+    <string name="note_new">New note</string>
+    <string name="note_untitled">Untitled note</string>
+    <string name="note_title_hint">Title</string>
+    <string name="note_body_hint">Start writing</string>
+    <string name="note_saved_at">Saved %1$s</string>
+    <string name="note_scan_in">Scan into note</string>
+    <string name="note_reading">Reading the pages…</string>
+    <string name="note_no_text">No text found on those pages.</string>
+    <string name="note_pin">Pin to top</string>
+    <string name="note_unpin">Unpin</string>
+    <string name="note_pinned_meta">Pinned · %1$s</string>
+    <string name="note_save_as_scan">Save as PDF scan</string>
+    <string name="note_saved_as_scan">Saved with your scans.</string>
+    <string name="note_delete_title">Delete this note?</string>
+    <string name="opt_note">Note</string>
+    <string name="opt_note_sub">Write, or scan text into it</string>
 </resources>

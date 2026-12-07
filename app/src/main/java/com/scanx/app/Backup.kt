@@ -21,7 +21,7 @@ object Backup {
             zip.write("ScanX backup v1".toByteArray())
             zip.closeEntry()
             val root = ctx.filesDir
-            listOf(File(root, "scans"), File(root, "signature.png"), File(root, "expenses.json"), File(root, "vocab.json"))
+            listOf(File(root, "scans"), File(root, "notes"), File(root, "signature.png"), File(root, "expenses.json"), File(root, "vocab.json"))
                 .filter { it.exists() }
                 .forEach { addTree(zip, root, it) }
         }
@@ -66,6 +66,7 @@ object Backup {
                     added++
                 }
             }
+            File(staging, "notes").takeIf { it.isDirectory }?.let { NoteStore.merge(ctx, it) }
             val sig = File(staging, "signature.png")
             val mySig = File(ctx.filesDir, "signature.png")
             if (sig.exists() && !mySig.exists()) sig.copyTo(mySig)

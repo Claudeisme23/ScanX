@@ -55,6 +55,8 @@
         <activity android:name=".ViewerActivity" android:exported="false" android:screenOrientation="unspecified" />
         <activity android:name=".ExpensesActivity" android:exported="false" />
         <activity android:name=".AnnotateActivity" android:exported="false" />
+        <activity android:name=".NotesActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".NoteActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <receiver android:name=".ReminderReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
