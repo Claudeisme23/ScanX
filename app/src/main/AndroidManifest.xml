@@ -50,6 +50,7 @@
         </service>
         <activity android:name=".HistoryActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PagesActivity" android:exported="false" />
+        <activity android:name=".ViewerActivity" android:exported="false" android:screenOrientation="unspecified" />
         <activity android:name=".ExpensesActivity" android:exported="false" />
         <activity android:name=".AnnotateActivity" android:exported="false" />
         <service

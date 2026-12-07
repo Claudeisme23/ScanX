@@ -372,4 +372,5 @@
     <string name="fmt_html_short">HTML</string>
     <string name="fmt_images_short">Images</string>
     <string name="fmt_text_short">Texte</string>
+    <string name="page_count">%1$d / %2$d</string>
 </resources>

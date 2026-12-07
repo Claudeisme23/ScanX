@@ -240,15 +240,21 @@ class MainActivity : LockedActivity() {
         dateChip.setOnClickListener { dateItem?.let { addToCalendar(it, currentText) } }
         findViewById<View>(R.id.insertBtn).setOnClickListener { insertTranslation() }
         findViewById<View>(R.id.closeTranslationBtn).setOnClickListener { Motion.fade(translationCard, false) }
-        preview.setOnTouchListener { v, e ->
-            // Tap the right half for the next page, the left half for the previous one.
-            if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
-                val count = current?.pageCount ?: 0
-                if (count > 1) showPage(if (e.x > v.width / 2f) pageIndex + 1 else pageIndex - 1)
-                v.performClick()
+        // Tap the page to open it full screen; swipe it sideways to change page.
+        val previewGestures = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: android.view.MotionEvent) = true
+            override fun onSingleTapUp(e: android.view.MotionEvent): Boolean { openViewer(); return true }
+            override fun onFling(e1: android.view.MotionEvent?, e2: android.view.MotionEvent, vx: Float, vy: Float): Boolean {
+                if (kotlin.math.abs(vx) < kotlin.math.abs(vy) || (current?.pageCount ?: 0) < 2) return false
+                showPage(if (vx < 0) pageIndex + 1 else pageIndex - 1)
+                return true
             }
-            true
+        })
+        preview.setOnTouchListener { v, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_UP) v.performClick()
+            previewGestures.onTouchEvent(e)
         }
+        preview.setOnClickListener { }
         setupHomeList()
         Sheets.segment(listOf(pageTab, textTab), 0)
 
@@ -609,6 +615,17 @@ class MainActivity : LockedActivity() {
             show.translationX = (if (text) 18f else -18f) * dp
             show.animate().alpha(1f).translationX(0f).setDuration(260).setInterpolator(Motion.ease).start()
         }
+    }
+
+    private fun openViewer() {
+        val scan = current ?: return
+        saveTextNow()
+        try {
+            startActivity(Intent(this, ViewerActivity::class.java)
+                .putExtra(ViewerActivity.EXTRA_ID, scan.id)
+                .putExtra(ViewerActivity.EXTRA_PAGE, pageIndex))
+            if (!Motion.reduced(this)) overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        } catch (_: Exception) { toast(R.string.error_generic) }
     }
 
     private fun updatePageTag() {
