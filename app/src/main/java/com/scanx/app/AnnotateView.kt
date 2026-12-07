@@ -14,7 +14,8 @@ import android.view.View
 /** One mark on a page, in fractions of the page width and height so it maps onto any size. */
 sealed class Mark {
     data class Stroke(val highlight: Boolean, val points: MutableList<PointF>) : Mark()
-    data class Label(val text: String, val at: PointF) : Mark()
+    /** [at] is the start of the baseline; [size] is the text height as a fraction of the page height (0 = default). */
+    data class Label(val text: String, val at: PointF, val size: Float = 0f) : Mark()
 }
 
 /** Shows a page and records highlights, pen strokes and text labels on it. */
@@ -29,9 +30,30 @@ class AnnotateView(context: Context, attrs: AttributeSet?) : View(context, attrs
         set(value) { field = value; invalidate() }
     /** Called with the tapped spot when the Text tool is used. */
     var onTextTap: ((PointF) -> Unit)? = null
+    /** Called when a placed label is tapped (not dragged) with the Text tool. */
+    var onLabelTap: ((Mark.Label) -> Unit)? = null
+
+    /** The label under a point in page-area pixels, the most recent first, with a finger-sized margin. */
+    private fun hitLabel(x: Float, y: Float): Mark.Label? {
+        val w = fit.width()
+        val h = fit.height()
+        val paint = Paint()
+        val pad = 10 * resources.displayMetrics.density
+        return marks.asReversed().filterIsInstance<Mark.Label>().firstOrNull { m ->
+            paint.textSize = textSizeFor(m, w, h)
+            val left = m.at.x * w
+            val base = m.at.y * h
+            val r = RectF(left - pad, base - paint.textSize - pad, left + paint.measureText(m.text) + pad, base + paint.textSize * 0.3f + pad)
+            r.contains(x, y)
+        }
+    }
 
     private val fit = RectF()
     private var live: Mark.Stroke? = null
+    private var dragging: Mark.Label? = null
+    private var dragFrom = PointF()
+    private var downAt = PointF()
+    private var moved = false
 
     private fun layoutFit() {
         val b = page ?: return
@@ -55,7 +77,35 @@ class AnnotateView(context: Context, attrs: AttributeSet?) : View(context, attrs
         if (page == null || fit.width() <= 0f) return false
         val p = PointF(((e.x - fit.left) / fit.width()).coerceIn(0f, 1f), ((e.y - fit.top) / fit.height()).coerceIn(0f, 1f))
         if (tool == Tool.TEXT) {
-            if (e.action == MotionEvent.ACTION_UP) onTextTap?.invoke(p)
+            // Tap an empty spot to type; drag a placed label to line it up with the form.
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downAt = PointF(e.x, e.y)
+                    moved = false
+                    dragging = hitLabel(e.x - fit.left, e.y - fit.top)
+                    dragging?.let {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        dragFrom = PointF(it.at.x - p.x, it.at.y - p.y)
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val slop = 8 * resources.displayMetrics.density
+                    if (Math.hypot((e.x - downAt.x).toDouble(), (e.y - downAt.y).toDouble()) > slop) moved = true
+                    dragging?.let {
+                        if (moved) {
+                            it.at.set((p.x + dragFrom.x).coerceIn(0f, 1f), (p.y + dragFrom.y).coerceIn(0f, 1f))
+                            invalidate()
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    val d = dragging
+                    if (d == null && !moved) onTextTap?.invoke(p)
+                    else if (d != null && !moved) onLabelTap?.invoke(d)
+                    dragging = null
+                }
+                MotionEvent.ACTION_CANCEL -> dragging = null
+            }
             return true
         }
         when (e.actionMasked) {
@@ -71,6 +121,9 @@ class AnnotateView(context: Context, attrs: AttributeSet?) : View(context, attrs
     }
 
     companion object {
+        fun textSizeFor(m: Mark.Label, w: Float, h: Float) =
+            if (m.size > 0f) (m.size * h).coerceIn(w * 0.012f, w * 0.08f) else w * 0.032f
+
         /** Draws [marks] onto a canvas whose page area is [w] by [h]. Used on screen and when saving. */
         fun draw(canvas: Canvas, marks: List<Mark>, w: Float, h: Float) {
             val hl = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -89,7 +142,6 @@ class AnnotateView(context: Context, attrs: AttributeSet?) : View(context, attrs
             }
             val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xFF1D4ED8.toInt()
-                textSize = w * 0.032f
             }
             for (m in marks) when (m) {
                 is Mark.Stroke -> {
@@ -100,7 +152,10 @@ class AnnotateView(context: Context, attrs: AttributeSet?) : View(context, attrs
                     if (m.points.size == 1) path.lineTo(m.points[0].x * w + 0.5f, m.points[0].y * h)
                     canvas.drawPath(path, if (m.highlight) hl else pen)
                 }
-                is Mark.Label -> canvas.drawText(m.text, m.at.x * w, m.at.y * h, txt)
+                is Mark.Label -> {
+                    txt.textSize = textSizeFor(m, w, h)
+                    canvas.drawText(m.text, m.at.x * w, m.at.y * h, txt)
+                }
             }
         }
     }

@@ -82,8 +82,16 @@
             android:id="@+id/extractBtn"
             style="@style/ScanX.Tile"
             android:layout_marginStart="6dp"
+            android:layout_marginEnd="6dp"
             android:text="@string/extract"
             app:icon="@drawable/ic_extract" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/splitBtn"
+            style="@style/ScanX.Tile"
+            android:layout_marginStart="6dp"
+            android:text="@string/split"
+            app:icon="@drawable/ic_split" />
     </LinearLayout>
 
     <com.google.android.material.button.MaterialButton

@@ -120,5 +120,6 @@ class ScanXApp : Application() {
         Lock.install(this)
         Feedback.install(this)
         Thread { try { Trash.purgeExpired(this) } catch (_: Exception) {} }.start()
+        Thread { try { Reminders.rearm(this) } catch (_: Exception) {} }.start()
     }
 }

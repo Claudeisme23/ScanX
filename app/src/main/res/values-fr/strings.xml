@@ -373,4 +373,25 @@
     <string name="fmt_images_short">Images</string>
     <string name="fmt_text_short">Texte</string>
     <string name="page_count">%1$d / %2$d</string>
+    <string name="tool_fill">Remplir</string>
+    <string name="fill_title">Remplir</string>
+    <string name="fill_edit">Modifier le texte</string>
+    <string name="fill_hint">Écrivez ici, puis faites glisser.</string>
+    <string name="fill_today">Aujourd\'hui</string>
+    <string name="split">Diviser</string>
+    <string name="split_after_selected">Après chaque page sélectionnée</string>
+    <string name="split_each">Une page par document</string>
+    <string name="split_need_two">Il faut au moins deux pages pour diviser.</string>
+    <string name="split_title">%1$s, partie %2$d</string>
+    <string name="split_done">Divisé en %1$d documents.</string>
+    <string name="remind_me">Me le rappeler</string>
+    <string name="remind_hour_before">1 heure avant</string>
+    <string name="remind_morning_of">Le matin même, 9:00</string>
+    <string name="remind_day_before">La veille, 9:00</string>
+    <string name="remind_week_before">Une semaine avant, 9:00</string>
+    <string name="remind_past">Cette date est déjà passée.</string>
+    <string name="reminder_set">Rappel prévu le %1$s.</string>
+    <string name="reminder_need_permission">Autorisez les notifications de ScanX pour recevoir les rappels.</string>
+    <string name="reminder_channel">Rappels</string>
+    <string name="reminder_locked">Rappel d\'un document verrouillé</string>
 </resources>

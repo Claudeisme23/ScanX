@@ -107,6 +107,16 @@ class MainActivity : LockedActivity() {
             if (pages.isNotEmpty()) buildSearchablePdf(pages, captureMode)
         }
 
+    /** A reminder waiting on the notification permission answer. */
+    private var pendingReminder: (() -> Unit)? = null
+    private val notifyPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val go = pendingReminder
+            pendingReminder = null
+            if (granted) go?.invoke() else toast(R.string.reminder_need_permission)
+        }
+    private var pendingOpenId: String? = null
+
     private val historyLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             val openId = res.data?.getStringExtra(HistoryActivity.EXTRA_OPEN_ID)
@@ -237,7 +247,7 @@ class MainActivity : LockedActivity() {
         findViewById<View>(R.id.redactBtn).setOnClickListener { redact() }
         findViewById<View>(R.id.speakBtn).setOnClickListener { if (speaking) stopReading() else readAloud() }
         copyTextBtn.setOnClickListener { copyText() }
-        dateChip.setOnClickListener { dateItem?.let { addToCalendar(it, currentText) } }
+        dateChip.setOnClickListener { dateItem?.let { actOn(it, currentText) } }
         findViewById<View>(R.id.insertBtn).setOnClickListener { insertTranslation() }
         findViewById<View>(R.id.closeTranslationBtn).setOnClickListener { Motion.fade(translationCard, false) }
         // Tap the page to open it full screen; swipe it sideways to change page.
@@ -292,6 +302,10 @@ class MainActivity : LockedActivity() {
     }
 
     override fun onUnlocked() {
+        pendingOpenId?.let { id ->
+            pendingOpenId = null
+            logo.post { try { openScan(id) } catch (_: Exception) {} }
+        }
         if (pendingScan) {
             pendingScan = false
             logo.post { startScan() }
@@ -330,6 +344,13 @@ class MainActivity : LockedActivity() {
     /** Images or PDFs sent to ScanX from another app's Share menu. */
     private fun handleShared(intent: Intent?) {
         intent ?: return
+        intent.getStringExtra(Reminders.EXTRA_OPEN_SCAN)?.let { id ->
+            intent.removeExtra(Reminders.EXTRA_OPEN_SCAN)
+            pendingOpenId = id
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                (!Lock.isEnabled(this) || !Lock.locked)) onUnlocked()
+            return
+        }
         if (intent.action == ACTION_SCAN) {
             intent.action = null
             pendingScan = true
@@ -1971,7 +1992,10 @@ class MainActivity : LockedActivity() {
                 actions += R.string.save_contact to { insertContact(phone = number) }
             }
             Detect.Kind.ADDRESS -> actions += R.string.open_map to { openUri("geo:0,0?q=" + Uri.encode(item.text)) }
-            Detect.Kind.DATE -> actions += R.string.add_to_calendar to { addToCalendar(item, text) }
+            Detect.Kind.DATE -> {
+                actions += R.string.add_to_calendar to { addToCalendar(item, text) }
+                actions += R.string.remind_me to { askReminder(item, text) }
+            }
         }
         actions += R.string.copy to { copyToClipboard(item.text) }
         MaterialAlertDialogBuilder(this)
@@ -1999,11 +2023,63 @@ class MainActivity : LockedActivity() {
         }
     )
 
-    /** Opens the calendar's new-event screen; the title is the line the date sits on. */
-    private fun addToCalendar(item: Detect.Item, text: String) {
+    /** The line of text a detected item sits on. */
+    private fun lineAround(item: Detect.Item, text: String): String {
+        if (text.isEmpty()) return ""
         val ls = text.lastIndexOf('\n', (item.start - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
         val le = text.indexOf('\n', item.end.coerceAtMost(text.length)).let { if (it < 0) text.length else it }
-        val line = if (ls <= le) text.substring(ls, le).trim() else ""
+        return if (ls <= le) text.substring(ls, le).trim() else ""
+    }
+
+    /** Offers reminder times for a date: the morning of, the day before, a week before (9:00). */
+    private fun askReminder(item: Detect.Item, text: String) {
+        val scan = current ?: return
+        val now = System.currentTimeMillis()
+        fun morning(daysBefore: Int) = java.util.Calendar.getInstance().apply {
+            timeInMillis = item.time
+            add(java.util.Calendar.DAY_OF_YEAR, -daysBefore)
+            set(java.util.Calendar.HOUR_OF_DAY, 9)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val options = mutableListOf<Pair<Int, Long>>()
+        if (item.hasTime) options += R.string.remind_hour_before to item.time - 60 * 60 * 1000L
+        options += R.string.remind_morning_of to morning(0)
+        options += R.string.remind_day_before to morning(1)
+        options += R.string.remind_week_before to morning(7)
+        val open = options.filter { it.second > now }
+        if (open.isEmpty()) { toast(R.string.remind_past); return }
+        val iso = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(item.time))
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.remind_me)
+            .setItems(open.map { getString(it.first) }.toTypedArray()) { _, which ->
+                val at = open[which].second
+                val line = lineAround(item, text)
+                val title = if (scan.vault) getString(R.string.reminder_locked) else scan.title.ifBlank { getString(R.string.app_name) }
+                val body = if (scan.vault) iso else listOf(line.take(140), iso).filter { it.isNotEmpty() }.distinct().joinToString(" · ")
+                val set = {
+                    try {
+                        Reminders.add(this, scan.id, title, body, at)
+                        val whenText = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(at))
+                        Toast.makeText(this, getString(R.string.reminder_set, whenText), Toast.LENGTH_SHORT).show()
+                    } catch (_: Exception) {
+                        toast(R.string.error_generic)
+                    }
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    pendingReminder = set
+                    Lock.expectingReturn = true
+                    notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                } else set()
+            }
+            .show()
+    }
+
+    /** Opens the calendar's new-event screen; the title is the line the date sits on. */
+    private fun addToCalendar(item: Detect.Item, text: String) {
+        val line = lineAround(item, text)
         val scanTitle = current?.title.orEmpty()
         val i = Intent(Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI).apply {
             putExtra(android.provider.CalendarContract.Events.TITLE, line.ifEmpty { scanTitle }.take(120))

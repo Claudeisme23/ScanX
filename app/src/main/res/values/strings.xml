@@ -376,4 +376,25 @@
     <string name="fmt_images_short">Images</string>
     <string name="fmt_text_short">Text</string>
     <string name="page_count">%1$d / %2$d</string>
+    <string name="tool_fill">Fill</string>
+    <string name="fill_title">Fill in</string>
+    <string name="fill_edit">Edit text</string>
+    <string name="fill_hint">Type here. Drag it into place after.</string>
+    <string name="fill_today">Today</string>
+    <string name="split">Split</string>
+    <string name="split_after_selected">After each selected page</string>
+    <string name="split_each">Every page on its own</string>
+    <string name="split_need_two">A scan needs at least two pages to split.</string>
+    <string name="split_title">%1$s, part %2$d</string>
+    <string name="split_done">Split into %1$d scans.</string>
+    <string name="remind_me">Remind me</string>
+    <string name="remind_hour_before">1 hour before</string>
+    <string name="remind_morning_of">That morning, 9:00</string>
+    <string name="remind_day_before">The day before, 9:00</string>
+    <string name="remind_week_before">A week before, 9:00</string>
+    <string name="remind_past">That date has already passed.</string>
+    <string name="reminder_set">Reminder set for %1$s.</string>
+    <string name="reminder_need_permission">Allow notifications for ScanX to get reminders.</string>
+    <string name="reminder_channel">Reminders</string>
+    <string name="reminder_locked">Reminder from a locked scan</string>
 </resources>

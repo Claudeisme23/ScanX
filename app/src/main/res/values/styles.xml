@@ -13,6 +13,11 @@
         <item name="android:paddingBottom">8dp</item>
         <item name="android:textSize">14sp</item>
         <item name="android:maxLines">1</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="autoSizeTextType">uniform</item>
+        <item name="autoSizeMinTextSize">9sp</item>
+        <item name="autoSizeMaxTextSize">14sp</item>
+        <item name="autoSizeStepGranularity">1sp</item>
         <item name="android:textColor">@color/ink</item>
         <item name="backgroundTint">@color/tile</item>
         <item name="iconTint">@color/ink</item>

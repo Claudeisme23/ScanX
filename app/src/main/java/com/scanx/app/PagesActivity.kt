@@ -66,10 +66,11 @@ class PagesActivity : LockedActivity() {
 
         findViewById<Button>(R.id.backBtn).setOnClickListener { finish() }
         Motion.press(findViewById(R.id.backBtn), findViewById(R.id.rotateBtn), findViewById(R.id.deleteBtn),
-            findViewById(R.id.extractBtn), findViewById(R.id.doneBtn))
+            findViewById(R.id.extractBtn), findViewById(R.id.splitBtn), findViewById(R.id.doneBtn))
         findViewById<Button>(R.id.rotateBtn).setOnClickListener { rotate() }
         findViewById<Button>(R.id.deleteBtn).setOnClickListener { delete() }
         findViewById<Button>(R.id.extractBtn).setOnClickListener { extract() }
+        findViewById<Button>(R.id.splitBtn).setOnClickListener { split() }
         findViewById<Button>(R.id.doneBtn).setOnClickListener { done() }
 
         val id = intent.getStringExtra(EXTRA_ID) ?: return finish()
@@ -161,6 +162,52 @@ class PagesActivity : LockedActivity() {
             adapter.notifyDataSetChanged()
             updateHeader()
             Toast.makeText(this, R.string.extracted, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Splits the scan: after each selected page, or into single pages. The first part stays as this scan. */
+    private fun split() {
+        if (busy || scan == null) return
+        if (items.size < 2) {
+            Toast.makeText(this, R.string.split_need_two, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cuts = items.indices.filter { items[it].selected && it < items.size - 1 }.map { it + 1 }
+        val choices = mutableListOf<Pair<String, List<Int>>>()
+        if (cuts.isNotEmpty()) choices += getString(R.string.split_after_selected) to cuts
+        choices += getString(R.string.split_each) to (1 until items.size).toList()
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.split)
+            .setItems(choices.map { it.first }.toTypedArray()) { _, which -> runSplit(choices[which].second) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun runSplit(cuts: List<Int>) {
+        val s = scan ?: return
+        if (busy) return
+        busy = true
+        Toast.makeText(this, R.string.saving, Toast.LENGTH_SHORT).show()
+        background({
+            val work = File(cacheDir, "split")
+            val pages = materialize(items.toList(), work)
+            val safe = pages.mapIndexed { i, (f, ocr) ->
+                if (f.parentFile == s.dir) File(work, "keep_$i.jpg").also { f.copyTo(it, true) } to ocr else f to ocr
+            }
+            val bounds = listOf(0) + cuts.distinct().sorted() + listOf(safe.size)
+            val parts = bounds.zipWithNext { a, b -> safe.subList(a, b) }.filter { it.isNotEmpty() }
+            parts.drop(1).forEachIndexed { i, part ->
+                var made = ScanStore.create(this, part, title = getString(R.string.split_title, s.title, i + 2))
+                if (s.folder.isNotEmpty()) made = ScanStore.setFolder(made, s.folder)
+                if (s.vault) ScanStore.setVault(made, true)
+            }
+            ScanStore.replacePages(this, s, parts.first())
+            work.deleteRecursively()
+            parts.size
+        }) { n ->
+            Toast.makeText(this, getString(R.string.split_done, n), Toast.LENGTH_SHORT).show()
+            setResult(RESULT_OK)
+            finish()
         }
     }
 
