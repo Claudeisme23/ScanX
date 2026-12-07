@@ -15,6 +15,8 @@ android {
         versionName = "1.0"
         // English and French are the app's languages; drop the other locales libraries bring in.
         resourceConfigurations += listOf("en", "fr")
+        // Phones run ARM; the x86 libraries libraries ship are only for emulators.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     // Release signing reads the keystore from environment variables set by the CI workflow
     // (from GitHub Actions secrets), so no key or password is ever committed.

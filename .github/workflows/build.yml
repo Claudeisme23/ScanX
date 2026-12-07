@@ -44,6 +44,8 @@ jobs:
           gradle assembleRelease --no-daemon
           mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/ScanX.apk
           ls -l app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/ScanX.apk
+          echo "Largest parts of the APK:"
+          unzip -lv app/build/outputs/apk/release/ScanX.apk | sort -k3 -n | tail -25
 
       - uses: actions/upload-artifact@v5
         with:
