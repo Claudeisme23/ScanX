@@ -64,12 +64,11 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
-    // OCR and language detection use the same ML Kit models, delivered and updated by
-    // Google Play services instead of being packed into the APK (the app already relies
-    // on Play services for the document scanner). This keeps the APK tens of MB lighter.
-    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
-    implementation("com.google.android.gms:play-services-mlkit-text-recognition-chinese:16.0.1")
-    implementation("com.google.android.gms:play-services-mlkit-language-id:17.0.0")
+    // OCR and language detection models are packed in the APK so text reading works offline
+    // from the very first launch, with no download.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    implementation("com.google.mlkit:language-id:17.0.6")
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
