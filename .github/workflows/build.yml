@@ -27,28 +27,25 @@ jobs:
           name: ScanX-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
-      # Signed release: runs only once the four SCANX_* secrets are added in
-      # Settings > Secrets and variables > Actions.
-      - name: Build signed release APK
-        id: release
+      # Optimized APK (R8, unused resources removed). Signed with the release key once the four
+      # SCANX_* secrets are added in Settings > Secrets and variables > Actions, otherwise with
+      # the debug key so it installs the same way as the debug APK.
+      - name: Build optimized APK
         env:
           KEYSTORE_BASE64: ${{ secrets.SCANX_KEYSTORE_BASE64 }}
           SCANX_KEYSTORE_PASSWORD: ${{ secrets.SCANX_KEYSTORE_PASSWORD }}
           SCANX_KEY_ALIAS: ${{ secrets.SCANX_KEY_ALIAS }}
           SCANX_KEY_PASSWORD: ${{ secrets.SCANX_KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "No signing secrets yet, skipping release build."
-            exit 0
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/scanx-release.p12"
+            export SCANX_KEYSTORE_PATH="$RUNNER_TEMP/scanx-release.p12"
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/scanx-release.p12"
-          export SCANX_KEYSTORE_PATH="$RUNNER_TEMP/scanx-release.p12"
           gradle assembleRelease --no-daemon
           mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/ScanX.apk
-          echo "built=true" >> "$GITHUB_OUTPUT"
+          ls -l app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/ScanX.apk
 
-      - if: steps.release.outputs.built == 'true'
-        uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v5
         with:
-          name: ScanX-release-apk
+          name: ScanX-apk
           path: app/build/outputs/apk/release/ScanX.apk

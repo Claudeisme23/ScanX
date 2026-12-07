@@ -72,6 +72,10 @@
                 android:value="true" />
         </service>
         <activity android:name=".SignatureActivity" android:exported="false" android:screenOrientation="unspecified" />
+        <!-- Ask Play services to fetch the OCR and language models at install, so the first scan reads at once. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr,ocr_chinese,langid" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

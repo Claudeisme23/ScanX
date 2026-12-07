@@ -236,8 +236,8 @@ class PagesActivity : LockedActivity() {
         target.tag = key
         thumbs.get(key)?.let { target.setImageBitmap(it); return }
         target.setImageDrawable(null)
-        io.execute {
-            val bmp = try { Ocr.loadBitmap(file, 400) } catch (e: Exception) { null } ?: return@execute
+        Thumbs.pool.execute {
+            val bmp = try { Thumbs.load(this, file, 400) } catch (e: Exception) { null } ?: return@execute
             runOnUiThread {
                 thumbs.put(key, bmp)
                 if (target.tag == key) target.setImageBitmap(bmp)

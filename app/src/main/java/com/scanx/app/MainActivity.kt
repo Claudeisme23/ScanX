@@ -759,6 +759,8 @@ class MainActivity : LockedActivity() {
 
     private fun setupHomeList() {
         scanList.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        scanList.setHasFixedSize(true)
+        scanList.setItemViewCacheSize(8)
         scanList.adapter = homeAdapter
         findViewById<EditText>(R.id.search).doAfterTextChanged {
             homeQuery = it?.toString().orEmpty().trim().lowercase(java.util.Locale.getDefault())
@@ -768,7 +770,10 @@ class MainActivity : LockedActivity() {
     }
 
     private fun refreshHome() {
-        background({ ScanStore.list(this).map { HomeEntry(it, ScanStore.text(it)) } }) { entries ->
+        background({
+            try { Thumbs.trim(this) } catch (_: Exception) {}
+            ScanStore.list(this).map { HomeEntry(it, ScanStore.text(it)) }
+        }) { entries ->
             val first = homeEntries.isEmpty() && entries.isNotEmpty()
             homeEntries = entries
             buildHomeChips()
@@ -855,8 +860,8 @@ class MainActivity : LockedActivity() {
         target.setImageDrawable(null)
         if (scan.vault) return // a blank page: nothing of a locked scan shows on home
         homeThumbs.get(key)?.let { target.setImageBitmap(it); return }
-        io.execute {
-            val bmp = try { scan.pages.firstOrNull()?.let { Ocr.loadBitmap(it, 300) } } catch (_: Exception) { null }
+        Thumbs.pool.execute {
+            val bmp = try { scan.pages.firstOrNull()?.let { Thumbs.load(this, it, 300) } } catch (_: Exception) { null }
                 ?: return@execute
             runOnUiThread {
                 homeThumbs.put(key, bmp)

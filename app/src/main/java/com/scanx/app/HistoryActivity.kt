@@ -404,9 +404,9 @@ class HistoryActivity : LockedActivity() {
         target.imageTintList = null
         thumbs.get(key)?.let { target.setImageBitmap(it); return }
         target.setImageDrawable(null)
-        io.execute {
+        Thumbs.pool.execute {
             val bmp = try {
-                scan.pages.firstOrNull()?.let { Ocr.loadBitmap(it, 300) }
+                scan.pages.firstOrNull()?.let { Thumbs.load(this, it, 300) }
             } catch (e: Exception) {
                 null
             } ?: return@execute
