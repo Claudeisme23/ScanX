@@ -487,6 +487,9 @@ class MainActivity : LockedActivity() {
 
     private fun scaledCopy(bitmap: Bitmap, maxWidth: Int): Bitmap {
         val w = minOf(maxWidth, bitmap.width)
+        // createScaledBitmap hands back the same bitmap when no scaling is needed, and the caller
+        // recycles the original right after, so a small page always gets a real copy.
+        if (w == bitmap.width) return bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
         return Bitmap.createScaledBitmap(bitmap, w, bitmap.height * w / bitmap.width, true)
     }
 
