@@ -475,4 +475,81 @@
     </plurals>
     <string name="retake">Reprendre</string>
     <string name="keep">Garder</string>
+
+    <!-- Sauvegarde et synchronisation -->
+    <string name="sync_title">Sauvegarde et synchronisation</string>
+    <string name="sync_intro">Désactivé tant que vous ne l\'activez pas. Les sauvegardes sont chiffrées sur ce téléphone avec votre mot de passe avant de le quitter.</string>
+    <string name="sync_destination">Destination</string>
+    <string name="sync_off">Désactivé</string>
+    <string name="sync_folder">Dossier</string>
+    <string name="sync_webdav">WebDAV</string>
+    <string name="sync_choose_folder">Choisir</string>
+    <string name="sync_folder_none">Aucun dossier choisi. Tout dossier convient, y compris les espaces cloud présents dans le sélecteur.</string>
+    <string name="sync_webdav_url">Adresse du dossier (https://…)</string>
+    <string name="sync_webdav_user">Nom d\'utilisateur</string>
+    <string name="sync_webdav_password">Mot de passe</string>
+    <string name="sync_webdav_password_saved">Mot de passe enregistré (saisir pour changer)</string>
+    <string name="sync_test">Tester</string>
+    <string name="sync_testing">Vérification du serveur…</string>
+    <string name="sync_test_ok">Connecté.</string>
+    <string name="sync_saved">Enregistré.</string>
+    <string name="sync_encryption">Chiffrement</string>
+    <string name="sync_password_set">Mot de passe de sauvegarde défini</string>
+    <string name="sync_password_missing">Pas encore de mot de passe de sauvegarde</string>
+    <string name="sync_set_password">Définir le mot de passe</string>
+    <string name="sync_change_password">Changer</string>
+    <string name="sync_password_hint">Mot de passe de sauvegarde</string>
+    <string name="sync_password_note">Sans ce mot de passe, les sauvegardes ne peuvent pas être restaurées, et personne ne peut le réinitialiser. Conservez-le en lieu sûr.</string>
+    <string name="sync_password_explain">Au moins 8 caractères. Les sauvegardes faites avant un changement demandent toujours l\'ancien mot de passe.</string>
+    <string name="sync_password_short">Utilisez au moins 8 caractères.</string>
+    <string name="sync_automatic">Sauvegarde automatique</string>
+    <string name="sync_daily">Sauvegarder chaque jour</string>
+    <string name="sync_unmetered">Uniquement en Wi-Fi ou sur un réseau non limité</string>
+    <string name="sync_last">Dernière sauvegarde : %1$s</string>
+    <string name="sync_never">Aucune sauvegarde pour l\'instant.</string>
+    <string name="sync_last_failed">Dernière tentative échouée : %1$s</string>
+    <string name="sync_backup_now">Sauvegarder</string>
+    <string name="sync_restore">Restaurer</string>
+    <string name="sync_restore_confirm">Restaurer la sauvegarde la plus récente de cette destination ? Les scans déjà sur ce téléphone sont conservés.</string>
+    <string name="sync_restore_password">Saisissez le mot de passe utilisé pour cette sauvegarde.</string>
+    <string name="sync_not_ready">Choisissez d\'abord une destination et un mot de passe de sauvegarde.</string>
+    <string name="sync_err_no_password">Aucun mot de passe de sauvegarde défini.</string>
+    <string name="sync_err_no_destination">Aucune destination choisie.</string>
+    <string name="sync_err_folder">Impossible d\'utiliser ce dossier. Choisissez-le à nouveau.</string>
+    <string name="sync_err_no_backup">Aucune sauvegarde ScanX trouvée à cet endroit.</string>
+    <string name="sync_err_https">Utilisez une adresse commençant par https://</string>
+    <string name="sync_err_auth">Le serveur a refusé le nom d\'utilisateur ou le mot de passe.</string>
+    <string name="sync_err_no_folder">Ce dossier n\'existe pas sur le serveur.</string>
+    <string name="sync_err_full">Le serveur est plein.</string>
+    <string name="sync_err_server">Le serveur a renvoyé une erreur.</string>
+    <string name="sync_err_network">Serveur injoignable. Vérifiez la connexion.</string>
+    <string name="sync_err_ssl">Le certificat de sécurité du serveur n\'est pas reconnu.</string>
+    <string name="sync_err_password">Mot de passe incorrect, ou sauvegarde endommagée.</string>
+    <string name="backup_password_title">Sauvegarde chiffrée</string>
+
+    <!-- Transfert Wi-Fi -->
+    <string name="wifi_title">Transfert Wi-Fi</string>
+    <string name="wifi_intro">Échangez des scans entre ce téléphone et un ordinateur sur le même Wi-Fi, dans un navigateur. Fonctionne uniquement tant que son écran est ouvert.</string>
+    <string name="wifi_open">Ouvrir le transfert Wi-Fi</string>
+    <string name="wifi_steps">Sur un ordinateur connecté au même Wi-Fi, ouvrez cette adresse dans un navigateur et saisissez le code. Vous pouvez télécharger les scans en PDF et envoyer des PDF ou des images à ScanX.</string>
+    <string name="wifi_address">Adresse</string>
+    <string name="wifi_pin">Code</string>
+    <string name="wifi_note">Le transfert s\'arrête quand vous quittez cet écran. Un nouveau code est créé à chaque fois.</string>
+    <string name="wifi_no_network">Connectez d\'abord ce téléphone au Wi-Fi.</string>
+    <string name="wifi_failed">Impossible de lancer le transfert. Réessayez.</string>
+    <string name="wifi_imported">Ajouté : %1$s</string>
+    <string name="wifi_import_failed">Impossible d\'ajouter : %1$s</string>
+    <string name="wifi_web_enter_pin">Saisissez le code affiché sur votre téléphone.</string>
+    <string name="wifi_web_wrong_pin">Ce code n\'est pas le bon.</string>
+    <string name="wifi_web_locked">Trop de codes erronés. Fermez puis rouvrez le transfert Wi-Fi sur le téléphone pour obtenir un nouveau code.</string>
+    <string name="wifi_web_open">Ouvrir</string>
+    <string name="wifi_web_subtitle">Transfert Wi-Fi. Fermez l\'écran sur le téléphone pour arrêter.</string>
+    <string name="wifi_web_upload">Envoyer à ScanX (PDF ou images)</string>
+    <string name="wifi_web_send">Envoyer</string>
+    <string name="wifi_web_scans">Vos scans</string>
+    <string name="wifi_web_none">Aucun scan pour l\'instant.</string>
+    <plurals name="wifi_web_received">
+        <item quantity="one">%1$d fichier reçu. Il apparaît dans ScanX dans un instant.</item>
+        <item quantity="other">%1$d fichiers reçus. Ils apparaissent dans ScanX dans un instant.</item>
+    </plurals>
 </resources>

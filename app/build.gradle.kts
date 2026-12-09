@@ -82,4 +82,6 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // Daily automatic backup (Backup and sync), off unless the user turns it on.
+    implementation("androidx.work:work-runtime:2.9.1")
 }

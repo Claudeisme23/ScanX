@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- WebDAV backup and the local Wi-Fi transfer server. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application
         android:name=".ScanXApp"
         android:localeConfig="@xml/locales_config"
@@ -79,6 +82,8 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <activity android:name=".SyncActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".WifiTransferActivity" android:exported="false" />
         <activity android:name=".NotesActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".NoteActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <receiver android:name=".ReminderReceiver" android:exported="false">

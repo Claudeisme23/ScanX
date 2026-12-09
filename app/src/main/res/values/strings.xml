@@ -478,4 +478,81 @@
     </plurals>
     <string name="retake">Retake</string>
     <string name="keep">Keep</string>
+
+    <!-- Backup and sync -->
+    <string name="sync_title">Backup and sync</string>
+    <string name="sync_intro">Off unless you turn it on. Backups are encrypted on this phone with your password before they leave it.</string>
+    <string name="sync_destination">Destination</string>
+    <string name="sync_off">Off</string>
+    <string name="sync_folder">Folder</string>
+    <string name="sync_webdav">WebDAV</string>
+    <string name="sync_choose_folder">Choose</string>
+    <string name="sync_folder_none">No folder chosen. Any folder works, including cloud drives that appear in the picker.</string>
+    <string name="sync_webdav_url">Folder address (https://…)</string>
+    <string name="sync_webdav_user">Username</string>
+    <string name="sync_webdav_password">Password</string>
+    <string name="sync_webdav_password_saved">Password saved (type to change)</string>
+    <string name="sync_test">Test</string>
+    <string name="sync_testing">Checking the server…</string>
+    <string name="sync_test_ok">Connected.</string>
+    <string name="sync_saved">Saved.</string>
+    <string name="sync_encryption">Encryption</string>
+    <string name="sync_password_set">Backup password set</string>
+    <string name="sync_password_missing">No backup password yet</string>
+    <string name="sync_set_password">Set password</string>
+    <string name="sync_change_password">Change</string>
+    <string name="sync_password_hint">Backup password</string>
+    <string name="sync_password_note">Without this password, backups can\'t be restored, and nobody can reset it. Keep it somewhere safe.</string>
+    <string name="sync_password_explain">At least 8 characters. Backups made before a change still need the old password.</string>
+    <string name="sync_password_short">Use at least 8 characters.</string>
+    <string name="sync_automatic">Automatic backup</string>
+    <string name="sync_daily">Back up every day</string>
+    <string name="sync_unmetered">Only on Wi-Fi or other unmetered networks</string>
+    <string name="sync_last">Last backup: %1$s</string>
+    <string name="sync_never">No backup yet.</string>
+    <string name="sync_last_failed">Last attempt failed: %1$s</string>
+    <string name="sync_backup_now">Back up now</string>
+    <string name="sync_restore">Restore</string>
+    <string name="sync_restore_confirm">Restore the newest backup from this destination? Scans already on this phone are kept.</string>
+    <string name="sync_restore_password">Enter the password this backup was made with.</string>
+    <string name="sync_not_ready">Choose a destination and set a backup password first.</string>
+    <string name="sync_err_no_password">No backup password set.</string>
+    <string name="sync_err_no_destination">No destination chosen.</string>
+    <string name="sync_err_folder">Can\'t use this folder. Choose it again.</string>
+    <string name="sync_err_no_backup">No ScanX backup found there.</string>
+    <string name="sync_err_https">Use an address that starts with https://</string>
+    <string name="sync_err_auth">The server refused the username or password.</string>
+    <string name="sync_err_no_folder">That folder doesn\'t exist on the server.</string>
+    <string name="sync_err_full">The server is full.</string>
+    <string name="sync_err_server">The server returned an error.</string>
+    <string name="sync_err_network">Can\'t reach the server. Check the connection.</string>
+    <string name="sync_err_ssl">The server\'s security certificate isn\'t trusted.</string>
+    <string name="sync_err_password">Wrong password, or the backup is damaged.</string>
+    <string name="backup_password_title">Encrypted backup</string>
+
+    <!-- Wi-Fi transfer -->
+    <string name="wifi_title">Wi-Fi transfer</string>
+    <string name="wifi_intro">Move scans between this phone and a computer on the same Wi-Fi, in a web browser. Works only while its screen is open.</string>
+    <string name="wifi_open">Open Wi-Fi transfer</string>
+    <string name="wifi_steps">On a computer connected to the same Wi-Fi, open this address in a web browser and enter the PIN. You can download scans as PDF and send PDFs or images to ScanX.</string>
+    <string name="wifi_address">Address</string>
+    <string name="wifi_pin">PIN</string>
+    <string name="wifi_note">Transfer stops when you leave this screen. A new PIN is made each time.</string>
+    <string name="wifi_no_network">Connect this phone to Wi-Fi first.</string>
+    <string name="wifi_failed">Couldn\'t start the transfer. Try again.</string>
+    <string name="wifi_imported">Added: %1$s</string>
+    <string name="wifi_import_failed">Couldn\'t add: %1$s</string>
+    <string name="wifi_web_enter_pin">Enter the PIN shown on your phone.</string>
+    <string name="wifi_web_wrong_pin">That PIN isn\'t right.</string>
+    <string name="wifi_web_locked">Too many wrong PINs. Close and reopen Wi-Fi transfer on the phone for a new PIN.</string>
+    <string name="wifi_web_open">Open</string>
+    <string name="wifi_web_subtitle">Wi-Fi transfer. Close the screen on the phone to stop.</string>
+    <string name="wifi_web_upload">Send to ScanX (PDF or images)</string>
+    <string name="wifi_web_send">Send</string>
+    <string name="wifi_web_scans">Your scans</string>
+    <string name="wifi_web_none">No scans yet.</string>
+    <plurals name="wifi_web_received">
+        <item quantity="one">%1$d file received. It appears in ScanX in a moment.</item>
+        <item quantity="other">%1$d files received. They appear in ScanX in a moment.</item>
+    </plurals>
 </resources>

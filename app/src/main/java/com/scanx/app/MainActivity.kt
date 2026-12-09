@@ -197,17 +197,65 @@ class MainActivity : LockedActivity() {
             if (uri == null) return@registerForActivityResult
             toast(R.string.restore_working)
             io.execute {
+                // Backups from Backup and sync are encrypted: ask for their password.
+                val encrypted = try {
+                    contentResolver.openInputStream(uri)?.use { s ->
+                        val head = ByteArray(9)
+                        var n = 0
+                        while (n < head.size) { val r = s.read(head, n, head.size - n); if (r <= 0) break; n += r }
+                        SecureBackup.isEncrypted(head)
+                    } ?: false
+                } catch (_: Exception) { false }
+                if (encrypted) { runOnUiThread { if (!isFinishing) askBackupPassword(uri) }; return@execute }
                 val added = try {
                     contentResolver.openInputStream(uri)?.use { Backup.restore(this, it) } ?: -1
                 } catch (e: Exception) {
                     -1
                 }
-                runOnUiThread {
-                    if (added < 0) toast(R.string.restore_invalid)
-                    else Toast.makeText(this, resources.getQuantityString(R.plurals.restored, added, added), Toast.LENGTH_SHORT).show()
-                }
+                runOnUiThread { restored(added) }
             }
         }
+
+    private fun restored(added: Int) {
+        if (added < 0) toast(R.string.restore_invalid)
+        else Toast.makeText(this, resources.getQuantityString(R.plurals.restored, added, added), Toast.LENGTH_SHORT).show()
+        if (added > 0) refreshHome()
+    }
+
+    /** Restoring an encrypted backup file picked by hand: its password first. */
+    private fun askBackupPassword(uri: Uri) {
+        val field = EditText(this).apply {
+            setHint(R.string.sync_password_hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val box = LinearLayout(this).apply {
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            addView(field, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.backup_password_title)
+            .setMessage(R.string.sync_restore_password)
+            .setView(box)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.restore_selected) { _, _ ->
+                val pw = field.text.toString()
+                toast(R.string.restore_working)
+                io.execute {
+                    var wrong = false
+                    val added = try {
+                        contentResolver.openInputStream(uri)?.use { Sync.restoreFrom(this, it, pw) } ?: -1
+                    } catch (e: SecureBackup.WrongPasswordException) {
+                        wrong = true; -1
+                    } catch (e: Exception) {
+                        -1
+                    }
+                    runOnUiThread {
+                        if (wrong) { toast(R.string.sync_err_password); askBackupPassword(uri) } else restored(added)
+                    }
+                }
+            }
+            .show()
+    }
 
     /** Back from the result screen returns home instead of closing the app. */
     private val backToHome = object : OnBackPressedCallback(false) {
@@ -1138,7 +1186,7 @@ class MainActivity : LockedActivity() {
         R.string.add_expense to R.drawable.m_receipt, R.string.save_contact to R.drawable.m_contact,
         R.string.watermark to R.drawable.m_watermark, R.string.export_word to R.drawable.m_doc,
         R.string.export_as to R.drawable.m_share, R.string.open_file to R.drawable.m_folder,
-        R.string.manage_scans to R.drawable.m_grid, R.string.scan_settings to R.drawable.m_filter,
+        R.string.manage_scans to R.drawable.m_grid, R.string.scan_settings to R.drawable.m_filter, R.string.sync_title to R.drawable.m_backup,
         R.string.table_csv to R.drawable.m_table, R.string.export_images to R.drawable.m_image,
         R.string.share_images to R.drawable.m_share, R.string.protect to R.drawable.m_lock,
         R.string.move_to_folder to R.drawable.m_folder, R.string.rename to R.drawable.m_rename,
@@ -1186,6 +1234,7 @@ class MainActivity : LockedActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 33) m.add(1, R.string.add_tile, 4, R.string.add_tile)
         m.add(2, R.string.backup, 5, R.string.backup)
         m.add(2, R.string.restore, 6, R.string.restore)
+        m.add(2, R.string.sync_title, 6, R.string.sync_title)
         m.add(2, R.string.storage, 6, R.string.storage)
         m.add(3, R.string.feedback, 7, R.string.feedback)
         m.add(3, R.string.tour, 7, R.string.tour)
@@ -1197,6 +1246,7 @@ class MainActivity : LockedActivity() {
                 R.string.scan_business_card -> startScan(CaptureMode.BUSINESS_CARD)
                 R.string.ocr_language -> chooseOcrLanguage()
                 R.string.scan_settings -> scanSettings()
+                R.string.sync_title -> startActivity(Intent(this, SyncActivity::class.java))
                 R.string.expenses -> startActivity(Intent(this, ExpensesActivity::class.java))
                 R.string.lock_toggle -> toggleLock()
                 R.string.theme -> chooseTheme()

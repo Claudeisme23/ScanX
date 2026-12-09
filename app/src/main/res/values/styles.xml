@@ -118,4 +118,17 @@
         <item name="strokeColor">@color/card_stroke</item>
         <item name="cornerRadius">18dp</item>
     </style>
+
+    <!-- Small heading above a group of settings. -->
+    <style name="ScanX.SectionLabel">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">24dp</item>
+        <item name="android:layout_marginBottom">8dp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:textColor">@color/accent</item>
+    </style>
 </resources>

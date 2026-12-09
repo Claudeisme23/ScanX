@@ -109,7 +109,7 @@ object ScanCleanup {
 
     private fun scaled(bitmap: Bitmap, maxWidth: Int): Bitmap {
         val w = minOf(maxWidth, bitmap.width)
-        if (w == bitmap.width) return bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
+        if (w == bitmap.width) return bitmap.copy(Bitmap.Config.ARGB_8888, false)
         return Bitmap.createScaledBitmap(bitmap, w, maxOf(1, bitmap.height * w / bitmap.width), true)
     }
 }
