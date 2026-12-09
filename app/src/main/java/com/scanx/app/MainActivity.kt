@@ -1050,7 +1050,7 @@ class MainActivity : LockedActivity() {
     /** Menu icons: one line-icon per action, tinted to the text colour. */
     private val menuIcons = mapOf(
         R.string.scan_batch to R.drawable.m_batch, R.string.scan_id_card to R.drawable.m_id,
-        R.string.scan_business_card to R.drawable.m_card, R.string.scan_code to R.drawable.m_qr,
+        R.string.scan_business_card to R.drawable.m_card, R.string.reader to R.drawable.m_book, R.string.scan_code to R.drawable.m_qr,
         R.string.expenses to R.drawable.m_receipt, R.string.ocr_language to R.drawable.m_lang_text,
         R.string.lock_toggle to R.drawable.m_lock, R.string.theme to R.drawable.m_theme,
         R.string.language to R.drawable.m_globe, R.string.backup to R.drawable.m_backup,
@@ -1092,6 +1092,7 @@ class MainActivity : LockedActivity() {
         val m = popup.menu
         m.add(0, R.string.scan_business_card, 0, R.string.scan_business_card)
         m.add(0, R.string.manage_scans, 0, R.string.manage_scans)
+        m.add(0, R.string.reader, 0, R.string.reader)
         m.add(0, R.string.notes, 0, R.string.notes)
         m.add(0, R.string.expenses, 1, R.string.expenses)
         m.add(0, R.string.vocabulary, 1, R.string.vocabulary)
@@ -1130,6 +1131,7 @@ class MainActivity : LockedActivity() {
                 R.string.tour -> Tour.show(this)
                 R.string.manage_scans -> historyLauncher.launch(Intent(this, HistoryActivity::class.java))
                 R.string.notes -> historyLauncher.launch(Intent(this, NotesActivity::class.java))
+                R.string.reader -> startActivity(Intent(this, ReaderActivity::class.java))
                 R.string.open_file -> try {
                     Lock.expectingReturn = true
                     openFileLauncher.launch(DocKind.openable)
