@@ -14,8 +14,15 @@ import java.io.File
 /** One recognised line, with its box in the OCR image's pixels. */
 data class OcrLine(val text: String, val l: Int, val t: Int, val r: Int, val b: Int)
 
-/** What OCR found on one page. [w] and [h] are the size of the image the boxes refer to. */
-data class PageOcr(val w: Int, val h: Int, val text: String, val lines: List<OcrLine>) {
+/**
+ * What OCR found on one page. [w] and [h] are the size of the image the boxes refer to.
+ * [textAngle] is the way most text runs (0, 90, 180 or 270 degrees clockwise) and [confidence] the
+ * mean line confidence, both only from a fresh recognition (not saved).
+ */
+data class PageOcr(
+    val w: Int, val h: Int, val text: String, val lines: List<OcrLine>,
+    val textAngle: Int = 0, val confidence: Float = 0f
+) {
     fun toJson(): String {
         val arr = JSONArray()
         lines.forEach { arr.put(JSONArray().put(it.text).put(it.l).put(it.t).put(it.r).put(it.b)) }
@@ -65,13 +72,24 @@ object Ocr {
 
     private fun run(client: com.google.mlkit.vision.text.TextRecognizer, bitmap: Bitmap): PageOcr {
         val result = Tasks.await(client.process(InputImage.fromBitmap(bitmap, 0)))
-        val lines = result.textBlocks.flatMap { block ->
-            block.lines.mapNotNull { line ->
-                val box = line.boundingBox ?: return@mapNotNull null
-                OcrLine(line.text, box.left, box.top, box.right, box.bottom)
+        val all = result.textBlocks.flatMap { it.lines }
+        val lines = all.mapNotNull { line ->
+            val box = line.boundingBox ?: return@mapNotNull null
+            OcrLine(line.text, box.left, box.top, box.right, box.bottom)
+        }
+        // Which way the text runs, weighted by how much text each line holds.
+        val weight = FloatArray(4)
+        var conf = 0f
+        all.forEach { line ->
+            try {
+                weight[Orientation.snap(line.angle) / 90] += line.text.length.toFloat()
+                conf += line.confidence
+            } catch (_: Exception) {
             }
         }
-        return PageOcr(bitmap.width, bitmap.height, result.text, lines)
+        val best = weight.indices.maxByOrNull { weight[it] } ?: 0
+        val angle = if (weight[best] > 0f) best * 90 else 0
+        return PageOcr(bitmap.width, bitmap.height, result.text, lines, angle, if (all.isEmpty()) 0f else conf / all.size)
     }
 
     /** Decodes a page image, downsampling very large scans to keep memory in check. */

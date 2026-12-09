@@ -463,4 +463,19 @@
     <string name="reader_too_big">This file is too large to show on this phone.</string>
     <string name="reader_no_webview">This phone\'s web view is missing or turned off, so this file can\'t be shown.</string>
     <string name="reader_no_app">No other app on this phone can open this file.</string>
+
+    <!-- Scan clean-up -->
+    <string name="scan_settings">Scan settings</string>
+    <string name="default_filter">Filter for new scans</string>
+    <string name="default_filter_value">New scans: %1$s</string>
+    <string name="auto_rotate">Turn pages upright automatically</string>
+    <string name="blur_check">Warn about blurry pages</string>
+    <string name="filter_magic_gray">Magic grayscale</string>
+    <string name="blurry_one">This page looks blurry.</string>
+    <plurals name="blurry_pages">
+        <item quantity="one">Page %1$s looks blurry.</item>
+        <item quantity="other">Pages %1$s look blurry.</item>
+    </plurals>
+    <string name="retake">Retake</string>
+    <string name="keep">Keep</string>
 </resources>

@@ -105,15 +105,25 @@ object ScanStore {
 
     /**
      * Creates a new scan from page images with their OCR, writing the PDF and an auto title.
-     * Used by scanning, merging and extracting pages.
+     * Used by scanning, merging and extracting pages. [originals] holds, per page, the unfiltered
+     * image when a filter was applied at capture, so the Original filter can undo it.
      */
-    fun create(ctx: Context, pages: List<Pair<File, PageOcr>>, text: String? = null, title: String? = null): Scan {
+    fun create(
+        ctx: Context, pages: List<Pair<File, PageOcr>>, text: String? = null, title: String? = null,
+        originals: List<File?> = emptyList()
+    ): Scan {
         val (id, dir) = newDir(ctx)
         try {
             pages.forEachIndexed { i, (src, ocr) ->
                 val jpg = File(dir, "page_${i + 1}.jpg")
                 if (src.absolutePath != jpg.absolutePath) src.copyTo(jpg, overwrite = true)
                 File(dir, "page_${i + 1}.json").writeText(ocr.toJson())
+                originals.getOrNull(i)?.takeIf { it.exists() }?.let { o ->
+                    try {
+                        o.copyTo(File(File(dir, "orig").apply { mkdirs() }, "page_${i + 1}.jpg"), overwrite = true)
+                    } catch (_: Exception) {
+                    }
+                }
             }
             val finalText = text ?: Ocr.joinText(pages.map { it.second })
             val date = id.toLong()

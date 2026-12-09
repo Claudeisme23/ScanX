@@ -13,11 +13,14 @@ object Filters {
     const val GRAY = 1
     const val BW = 2
     const val MAGIC = 3
+    /** Magic clean, in grey. */
+    const val MAGIC_GRAY = 4
 
     fun apply(src: Bitmap, kind: Int): Bitmap = when (kind) {
         GRAY -> matrix(src, ColorMatrix().apply { setSaturation(0f) })
         BW -> blackWhite(src)
-        MAGIC -> magic(src)
+        MAGIC -> magic(src, gray = false)
+        MAGIC_GRAY -> magic(src, gray = true)
         else -> src
     }
 
@@ -57,36 +60,21 @@ object Filters {
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
     }
 
-    /** Stretches each colour channel to full range, then lifts contrast and saturation. */
-    private fun magic(src: Bitmap): Bitmap {
+    /**
+     * Removes shadows and uneven light, evens out the paper to white, stretches contrast and
+     * sharpens (see [ImageClean]). If memory runs short the page is left as it was.
+     */
+    private fun magic(src: Bitmap, gray: Boolean): Bitmap = try {
         val w = src.width
         val h = src.height
         val px = IntArray(w * h)
         src.getPixels(px, 0, w, 0, 0, w, h)
-        val lo = IntArray(3); val hi = IntArray(3)
-        for (ch in 0..2) {
-            val hist = IntArray(256)
-            val shift = 16 - ch * 8
-            var i = 0
-            while (i < px.size) { hist[px[i] shr shift and 0xFF]++; i += 7 }
-            val total = hist.sum()
-            var acc = 0; lo[ch] = 0
-            for (v in 0..255) { acc += hist[v]; if (acc > total * 0.01) { lo[ch] = v; break } }
-            acc = 0; hi[ch] = 255
-            for (v in 255 downTo 0) { acc += hist[v]; if (acc > total * 0.04) { hi[ch] = v; break } }
-            if (hi[ch] - lo[ch] < 32) { lo[ch] = 0; hi[ch] = 255 }
-        }
-        val lut = Array(3) { ch -> IntArray(256) { v -> ((v - lo[ch]) * 255 / (hi[ch] - lo[ch])).coerceIn(0, 255) } }
-        for (i in px.indices) {
-            val c = px[i]
-            px[i] = (0xFF shl 24) or (lut[0][c shr 16 and 0xFF] shl 16) or (lut[1][c shr 8 and 0xFF] shl 8) or lut[2][c and 0xFF]
-        }
-        val stretched = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
-        val m = ColorMatrix().apply { setSaturation(1.35f) }
-        val contrast = 1.15f
-        val t = (1f - contrast) * 128f
-        m.postConcat(ColorMatrix(floatArrayOf(contrast, 0f, 0f, 0f, t, 0f, contrast, 0f, 0f, t, 0f, 0f, contrast, 0f, t, 0f, 0f, 0f, 1f, 0f)))
-        return matrix(stretched, m).also { stretched.recycle() }
+        if (!ImageClean.magic(px, w, h, gray)) src
+        else Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.setPixels(px, 0, w, 0, 0, w, h) }
+    } catch (e: OutOfMemoryError) {
+        src
+    } catch (e: Exception) {
+        src
     }
 
     /** Applies [kind] to every page in place and rebuilds the PDF. Keeps OCR as it was. */

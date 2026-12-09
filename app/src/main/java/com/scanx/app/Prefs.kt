@@ -68,4 +68,19 @@ object Prefs {
     fun lookupTarget(ctx: Context) = sp(ctx).getString("lookup_to", "").orEmpty()
 
     fun setLookupTarget(ctx: Context, tag: String) = sp(ctx).edit().putString("lookup_to", tag).apply()
+
+    // ---- Scan clean-up for new scans ----
+
+    /** Filter applied to new camera and gallery pages; Magic clean unless the user turns it off. */
+    fun scanFilter(ctx: Context) = sp(ctx).getInt("scan_filter", Filters.MAGIC)
+
+    fun setScanFilter(ctx: Context, kind: Int) = sp(ctx).edit().putInt("scan_filter", kind).apply()
+
+    fun autoRotate(ctx: Context) = sp(ctx).getBoolean("auto_rotate", true)
+
+    fun setAutoRotate(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean("auto_rotate", on).apply()
+
+    fun blurCheck(ctx: Context) = sp(ctx).getBoolean("blur_check", true)
+
+    fun setBlurCheck(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean("blur_check", on).apply()
 }

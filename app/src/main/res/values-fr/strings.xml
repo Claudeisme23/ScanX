@@ -460,4 +460,19 @@
     <string name="reader_too_big">Ce fichier est trop volumineux pour ce téléphone.</string>
     <string name="reader_no_webview">La vue web de ce téléphone est absente ou désactivée, ce fichier ne peut donc pas être affiché.</string>
     <string name="reader_no_app">Aucune autre appli de ce téléphone ne peut ouvrir ce fichier.</string>
+
+    <!-- Nettoyage des scans -->
+    <string name="scan_settings">Réglages du scan</string>
+    <string name="default_filter">Filtre des nouveaux scans</string>
+    <string name="default_filter_value">Nouveaux scans : %1$s</string>
+    <string name="auto_rotate">Redresser les pages automatiquement</string>
+    <string name="blur_check">Signaler les pages floues</string>
+    <string name="filter_magic_gray">Gris magique</string>
+    <string name="blurry_one">Cette page semble floue.</string>
+    <plurals name="blurry_pages">
+        <item quantity="one">La page %1$s semble floue.</item>
+        <item quantity="other">Les pages %1$s semblent floues.</item>
+    </plurals>
+    <string name="retake">Reprendre</string>
+    <string name="keep">Garder</string>
 </resources>

@@ -102,7 +102,7 @@ class MainActivity : LockedActivity() {
     /** ScanX's own camera, for phones without Google Play services. */
     private val cameraLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-            if (res.resultCode != RESULT_OK) return@registerForActivityResult
+            if (res.resultCode != RESULT_OK) { pendingRetake = null; return@registerForActivityResult }
             val pages = CameraScanActivity.pageFiles(res.data).map { Uri.fromFile(it) }
             if (pages.isNotEmpty()) buildSearchablePdf(pages, captureMode)
         }
@@ -119,10 +119,10 @@ class MainActivity : LockedActivity() {
                 ssid, d.getStringExtra(CameraScanActivity.RESULT_WIFI_PASS))
         }
 
-    private fun openOwnCamera(mode: CaptureMode) {
+    private fun openOwnCamera(mode: CaptureMode, limit: Int = mode.pageLimit) {
         captureMode = mode
         try {
-            cameraLauncher.launch(CameraScanActivity.pagesIntent(this, mode.pageLimit))
+            cameraLauncher.launch(CameraScanActivity.pagesIntent(this, limit))
         } catch (_: Exception) {
             Toast.makeText(this, R.string.error_generic, Toast.LENGTH_LONG).show()
         }
@@ -130,7 +130,7 @@ class MainActivity : LockedActivity() {
 
     private val scanLauncher =
         registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
-            if (res.resultCode != RESULT_OK) return@registerForActivityResult
+            if (res.resultCode != RESULT_OK) { pendingRetake = null; return@registerForActivityResult }
             val scan = GmsDocumentScanningResult.fromActivityResultIntent(res.data)
             val pages = scan?.pages?.map { it.imageUri }.orEmpty()
             if (pages.isNotEmpty()) buildSearchablePdf(pages, captureMode)
@@ -456,12 +456,18 @@ class MainActivity : LockedActivity() {
 
     private var captureMode = CaptureMode.NORMAL
 
-    private fun startScan(mode: CaptureMode = CaptureMode.NORMAL) {
+    /** Blurry pages of a fresh scan the user chose to retake: the next capture replaces them. */
+    private class Retake(val scanId: String, val pages: List<Int>)
+    private var pendingRetake: Retake? = null
+
+    private fun startScan(mode: CaptureMode = CaptureMode.NORMAL, retake: Retake? = null) {
         captureMode = mode
-        if (!CameraScanActivity.hasPlayServices(this)) { openOwnCamera(mode); return }
+        pendingRetake = retake
+        val limit = if (retake == null || mode == CaptureMode.ID_CARD) mode.pageLimit else retake.pages.size.coerceIn(1, mode.pageLimit)
+        if (!CameraScanActivity.hasPlayServices(this)) { openOwnCamera(mode, limit); return }
         val options = GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
-            .setPageLimit(mode.pageLimit)
+            .setPageLimit(limit)
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .build()
@@ -473,7 +479,7 @@ class MainActivity : LockedActivity() {
                 scanLauncher.launch(IntentSenderRequest.Builder(sender).build())
             }
             // Play services is there but its scanner can't run (module missing or blocked): use our own camera.
-            .addOnFailureListener { openOwnCamera(mode) }
+            .addOnFailureListener { openOwnCamera(mode, limit) }
     }
 
     /**
@@ -492,6 +498,11 @@ class MainActivity : LockedActivity() {
         setBusy(true)
         setStatus(getString(R.string.reading), resources.getQuantityString(R.plurals.pages, pages.size, pages.size))
         val started = System.currentTimeMillis()
+        val retake = pendingRetake
+        pendingRetake = null
+        val filter = Prefs.scanFilter(this)
+        val autoRotate = Prefs.autoRotate(this)
+        val blurCheck = Prefs.blurCheck(this)
         thread {
             val work = File(cacheDir, "incoming").apply { deleteRecursively(); mkdirs() }
             try {
@@ -503,17 +514,44 @@ class MainActivity : LockedActivity() {
                     Capture.composeIdCard(files[0], files.getOrNull(1), card)
                     files = listOf(card)
                 }
-                val read = files.mapNotNull { jpg ->
-                    val bitmap = Ocr.loadBitmap(jpg) ?: return@mapNotNull null
+                val originals = mutableListOf<File?>()
+                val blurry = mutableListOf<Int>()
+                val read = files.mapIndexedNotNull { i, jpg ->
+                    // Camera and photo pages are cleaned, checked for blur and turned upright.
+                    // Pages rendered from a PDF are already digital and stay as they are.
+                    val cleaned = if (jpg.name.startsWith("pdf_")) null else try {
+                        ScanCleanup.process(jpg, File(work, "clean_$i.jpg"), File(work, "orig_$i.jpg"),
+                            filter, autoRotate, blurCheck, if (thumb == null) 900 else 0)
+                    } catch (_: Throwable) { null }
+                    if (cleaned != null) {
+                        if (thumb == null) thumb = cleaned.thumb
+                        if (cleaned.blurry) blurry.add(originals.size)
+                        originals.add(cleaned.orig)
+                        return@mapIndexedNotNull cleaned.page to cleaned.ocr
+                    }
+                    val bitmap = Ocr.loadBitmap(jpg) ?: return@mapIndexedNotNull null
                     val ocr = Ocr.recognize(bitmap)
                     if (thumb == null) thumb = scaledCopy(bitmap, 900)
                     bitmap.recycle()
+                    originals.add(null)
                     jpg to ocr
                 }
                 if (read.isEmpty()) throw IllegalStateException("No pages")
-                val scan = ScanStore.create(this, read) // auto-named from the first line of text
+                val old = retake?.let { ScanStore.get(this, it.scanId) }
+                val scan = if (retake != null && old != null) {
+                    // Retake: the new pages take the place of the blurry ones, in order.
+                    val list = ScanStore.pageOcr(old).let { ocrs -> old.pages.zip(ocrs) }.toMutableList()
+                    val extra = mutableListOf<Pair<File, PageOcr>>()
+                    read.forEachIndexed { k, page ->
+                        val at = retake.pages.getOrNull(k)
+                        if (at != null && at in list.indices) list[at] = page else extra.add(page)
+                    }
+                    list.addAll(extra)
+                    ScanStore.replacePages(this, old, list)
+                } else ScanStore.create(this, read, originals = originals) // auto-named from the first line of text
                 work.deleteRecursively()
                 val text = ScanStore.text(scan)
+                if (retake != null) thumb = scan.pages.firstOrNull()?.let { Ocr.loadBitmap(it, 1400) } ?: thumb
 
                 // Let the scan-line sweep play at least one full pass, even on fast single pages.
                 val elapsed = System.currentTimeMillis() - started
@@ -522,7 +560,14 @@ class MainActivity : LockedActivity() {
                 runOnUiThread {
                     setBusy(false)
                     showResult(scan, text, thumb, fresh = true)
-                    if (receiptNext) { receiptNext = false; addExpense() } else afterCapture(scan, text, mode)
+                    when {
+                        retake != null -> Unit
+                        receiptNext -> { receiptNext = false; addExpense() }
+                        else -> afterCapture(scan, text, mode)
+                    }
+                    // After a retake, blurry new pages are named by where they now sit in the scan.
+                    val blurryAt = if (retake == null) blurry else blurry.mapNotNull { retake.pages.getOrNull(it) }
+                    if (blurryAt.isNotEmpty()) offerRetake(scan, blurryAt, mode)
                 }
             } catch (e: Exception) {
                 work.deleteRecursively()
@@ -532,6 +577,38 @@ class MainActivity : LockedActivity() {
                     Toast.makeText(this, R.string.error, Toast.LENGTH_LONG).show()
                 }
             }
+        }
+    }
+
+    /**
+     * A quiet bar at the bottom: "Page 2 looks blurry" with Keep and Retake. Nothing waits on it;
+     * Retake opens the scanner for just those pages and swaps them in.
+     */
+    private fun offerRetake(scan: Scan, pages: List<Int>, mode: CaptureMode) {
+        try {
+            val msg = if (pages.size == 1 && scan.pageCount == 1) getString(R.string.blurry_one)
+            else resources.getQuantityString(R.plurals.blurry_pages, pages.size, pages.joinToString(", ") { (it + 1).toString() })
+            val bar = com.google.android.material.snackbar.Snackbar
+                .make(findViewById(android.R.id.content), msg, 12000)
+                .setAction(R.string.retake) {
+                    if (current?.id == scan.id) startScan(mode, Retake(scan.id, pages))
+                }
+            try {
+                // A second, quieter choice next to Retake.
+                val text = bar.view.findViewById<View>(com.google.android.material.R.id.snackbar_text)
+                val row = text.parent as android.view.ViewGroup
+                val keep = com.google.android.material.button.MaterialButton(
+                    this, null, com.google.android.material.R.attr.snackbarButtonStyle
+                ).apply {
+                    setText(R.string.keep)
+                    setOnClickListener { bar.dismiss() }
+                }
+                row.addView(keep, row.indexOfChild(text) + 1)
+                bar.duration = com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE
+            } catch (_: Exception) {
+            }
+            bar.show()
+        } catch (_: Exception) {
         }
     }
 
@@ -1061,7 +1138,7 @@ class MainActivity : LockedActivity() {
         R.string.add_expense to R.drawable.m_receipt, R.string.save_contact to R.drawable.m_contact,
         R.string.watermark to R.drawable.m_watermark, R.string.export_word to R.drawable.m_doc,
         R.string.export_as to R.drawable.m_share, R.string.open_file to R.drawable.m_folder,
-        R.string.manage_scans to R.drawable.m_grid,
+        R.string.manage_scans to R.drawable.m_grid, R.string.scan_settings to R.drawable.m_filter,
         R.string.table_csv to R.drawable.m_table, R.string.export_images to R.drawable.m_image,
         R.string.share_images to R.drawable.m_share, R.string.protect to R.drawable.m_lock,
         R.string.move_to_folder to R.drawable.m_folder, R.string.rename to R.drawable.m_rename,
@@ -1097,6 +1174,7 @@ class MainActivity : LockedActivity() {
         m.add(0, R.string.expenses, 1, R.string.expenses)
         m.add(0, R.string.vocabulary, 1, R.string.vocabulary)
         m.add(0, R.string.trash, 1, R.string.trash)
+        m.add(1, R.string.scan_settings, 2, R.string.scan_settings)
         m.add(1, R.string.ocr_language, 2, R.string.ocr_language)
         m.add(1, R.string.lock_toggle, 2, R.string.lock_toggle).apply {
             isCheckable = true
@@ -1118,6 +1196,7 @@ class MainActivity : LockedActivity() {
                 R.string.scan_id_card -> startScan(CaptureMode.ID_CARD)
                 R.string.scan_business_card -> startScan(CaptureMode.BUSINESS_CARD)
                 R.string.ocr_language -> chooseOcrLanguage()
+                R.string.scan_settings -> scanSettings()
                 R.string.expenses -> startActivity(Intent(this, ExpensesActivity::class.java))
                 R.string.lock_toggle -> toggleLock()
                 R.string.theme -> chooseTheme()
@@ -1350,6 +1429,43 @@ class MainActivity : LockedActivity() {
             .show()
     }
 
+    /** Scan settings: the filter new pages get, auto-rotate and the blur check. */
+    private fun scanSettings() {
+        val kinds = intArrayOf(Filters.MAGIC, Filters.MAGIC_GRAY, Filters.GRAY, Filters.BW, Filters.ORIGINAL)
+        val filterLabels = arrayOf(
+            getString(R.string.filter_magic), getString(R.string.filter_magic_gray), getString(R.string.filter_gray),
+            getString(R.string.filter_bw), getString(R.string.filter_original)
+        )
+        val current = kinds.indexOf(Prefs.scanFilter(this)).coerceAtLeast(0)
+        val labels = arrayOf(
+            getString(R.string.default_filter_value, filterLabels[current]),
+            getString(R.string.auto_rotate), getString(R.string.blur_check)
+        )
+        val checked = booleanArrayOf(Prefs.scanFilter(this) != Filters.ORIGINAL, Prefs.autoRotate(this), Prefs.blurCheck(this))
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.scan_settings)
+            .setMultiChoiceItems(labels, checked) { d, which, on ->
+                when (which) {
+                    0 -> {
+                        d.dismiss()
+                        // Original means no clean-up.
+                        MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.default_filter)
+                            .setSingleChoiceItems(filterLabels, current) { d2, k ->
+                                d2.dismiss()
+                                Prefs.setScanFilter(this, kinds[k])
+                            }
+                            .setNegativeButton(R.string.cancel, null)
+                            .show()
+                    }
+                    1 -> Prefs.setAutoRotate(this, on)
+                    2 -> Prefs.setBlurCheck(this, on)
+                }
+            }
+            .setPositiveButton(R.string.ok, null)
+            .show()
+    }
+
     private fun chooseOcrLanguage() {
         val labels = arrayOf(getString(R.string.ocr_auto), getString(R.string.ocr_latin), getString(R.string.ocr_chinese))
         MaterialAlertDialogBuilder(this)
@@ -1366,10 +1482,10 @@ class MainActivity : LockedActivity() {
     private fun chooseFilter() {
         val scan = current ?: return
         val labels = arrayOf(
-            getString(R.string.filter_magic), getString(R.string.filter_gray),
+            getString(R.string.filter_magic), getString(R.string.filter_magic_gray), getString(R.string.filter_gray),
             getString(R.string.filter_bw), getString(R.string.filter_original)
         )
-        val kinds = intArrayOf(Filters.MAGIC, Filters.GRAY, Filters.BW, Filters.ORIGINAL)
+        val kinds = intArrayOf(Filters.MAGIC, Filters.MAGIC_GRAY, Filters.GRAY, Filters.BW, Filters.ORIGINAL)
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.filters)
             .setItems(labels) { _, which ->
