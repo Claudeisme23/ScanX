@@ -121,12 +121,31 @@ object Exporter {
         }
     }
 
-    /** A minimal valid .docx: content types, package rels and one document part. */
+    private fun wRun(text: String) = "<w:r><w:t xml:space=\"preserve\">${xmlEscape(text)}</w:t></w:r>"
+
+    /**
+     * Text as Word paragraphs: blocks separated by a blank line become paragraphs, and the line
+     * breaks inside a block are kept as breaks, so edited text looks as it was typed.
+     */
     fun writeDocx(text: String, out: OutputStream) {
-        val body = text.split('\n').joinToString("") { line ->
-            if (line.isEmpty()) "<w:p/>"
-            else "<w:p><w:r><w:t xml:space=\"preserve\">${xmlEscape(line)}</w:t></w:r></w:p>"
+        val blocks = text.replace("\r\n", "\n").split(Regex("\n\\s*\n")).map { it.trim('\n') }.filter { it.isNotBlank() }
+        val body = blocks.joinToString("") { block ->
+            "<w:p>" + block.split('\n').joinToString("<w:r><w:br/></w:r>") { wRun(it) } + "</w:p>"
         }
+        writeDocxBody(body, out)
+    }
+
+    /** Pages of paragraphs (from the OCR layout), with a page break between pages. */
+    fun writeDocxParagraphs(pages: List<List<String>>, out: OutputStream) {
+        val body = pages.mapIndexed { i, paras ->
+            val breakBefore = if (i > 0) "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>" else ""
+            breakBefore + paras.joinToString("") { "<w:p>${wRun(it)}</w:p>" }
+        }.joinToString("")
+        writeDocxBody(body, out)
+    }
+
+    /** A minimal valid .docx: content types, package rels and one document part. */
+    private fun writeDocxBody(body: String, out: OutputStream) {
         val parts = linkedMapOf(
             "[Content_Types].xml" to
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +

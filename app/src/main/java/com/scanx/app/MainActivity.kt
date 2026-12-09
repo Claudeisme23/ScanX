@@ -1945,6 +1945,14 @@ class MainActivity : LockedActivity() {
         }
     }
 
+    /** The pages' OCR with line boxes, when [text] is still what OCR read; null after edits. Blocking. */
+    private fun ocrIfUnedited(scan: Scan, text: String): List<PageOcr>? = try {
+        val pages = ScanStore.pageOcr(scan)
+        if (pages.isNotEmpty() && pages.any { it.lines.isNotEmpty() } && Ocr.joinText(pages).trim() == text.trim()) pages else null
+    } catch (_: Exception) {
+        null
+    }
+
     /** Writes the chosen format. Blocking: runs in the background. */
     private fun writeExport(scan: Scan, f: ExportFormat, size: PdfSize, password: String?, text: String, out: java.io.OutputStream) {
         when (f) {
@@ -1953,8 +1961,18 @@ class MainActivity : LockedActivity() {
                 if (password != null) Exporter.writeProtected(this, base, password, out)
                 else base.inputStream().use { it.copyTo(out) }
             }
-            ExportFormat.WORD -> Exporter.writeDocx(text, out)
-            ExportFormat.EXCEL -> Formats.writeXlsx(Formats.splitRows(text), out)
+            ExportFormat.WORD -> {
+                // Unedited OCR text: paragraphs and page breaks come from the page layout.
+                val pages = ocrIfUnedited(scan, text)
+                if (pages != null) Exporter.writeDocxParagraphs(pages.map { Layout.paragraphs(it.lines) }, out)
+                else Exporter.writeDocx(text, out)
+            }
+            ExportFormat.EXCEL -> {
+                // Unedited OCR text: columns are found from where text starts on each row.
+                val pages = ocrIfUnedited(scan, text)
+                val rows = pages?.flatMapIndexed { i, p -> (if (i > 0) listOf(emptyList<String>()) else emptyList()) + Layout.table(p.lines) }
+                Formats.writeXlsx(rows?.takeIf { it.isNotEmpty() } ?: Formats.splitRows(text), out)
+            }
             ExportFormat.HTML -> Formats.writeHtml(text, scan.title, emptyList(), out)
             ExportFormat.TEXT -> out.write(text.toByteArray(Charsets.UTF_8))
             ExportFormat.IMAGES -> throw IllegalStateException("Images are saved as separate files")
