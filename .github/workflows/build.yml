@@ -19,6 +19,17 @@ jobs:
         with:
           gradle-version: 8.7
 
+      # JVM unit tests first: a failing test stops the build before any APK is made.
+      - name: Unit tests
+        run: gradle testDebugUnitTest --no-daemon
+
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest/
+
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 

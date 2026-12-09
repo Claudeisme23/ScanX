@@ -552,4 +552,10 @@
         <item quantity="one">%1$d fichier reçu. Il apparaît dans ScanX dans un instant.</item>
         <item quantity="other">%1$d fichiers reçus. Ils apparaissent dans ScanX dans un instant.</item>
     </plurals>
+
+    <!-- Rapports de plantage -->
+    <string name="crash_reports">Rapports de plantage</string>
+    <string name="crash_reports_none">Aucun rapport de plantage. Si ScanX se ferme de façon inattendue, un rapport est conservé ici sur votre téléphone. Rien n\'est envoyé sauf si vous le partagez.</string>
+    <string name="crash_delete_all">Tout supprimer</string>
+    <string name="crash_deleted">Supprimé.</string>
 </resources>

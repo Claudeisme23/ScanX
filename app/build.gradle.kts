@@ -48,6 +48,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    // JVM unit tests (app/src/test) cover the pure logic; Android calls return defaults there.
+    testOptions { unitTests.isReturnDefaultValues = true }
     packaging {
         resources {
             excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.kotlin_module")
@@ -84,4 +86,5 @@ dependencies {
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // Daily automatic backup (Backup and sync), off unless the user turns it on.
     implementation("androidx.work:work-runtime:2.9.1")
+    testImplementation("junit:junit:4.13.2")
 }

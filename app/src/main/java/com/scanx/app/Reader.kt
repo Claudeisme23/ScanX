@@ -66,8 +66,13 @@ object Reader {
     } catch (_: Exception) { null } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Document"
 
     fun kindOf(ctx: Context, uri: Uri, name: String): ReadKind {
-        val ext = name.substringAfterLast('.', "").lowercase()
         val mime = try { ctx.contentResolver.getType(uri) } catch (_: Exception) { null }.orEmpty()
+        return kindFromName(name, mime) ?: sniff(ctx, uri)
+    }
+
+    /** The kind from the file name and mime type alone; null when they don't tell. Pure, unit tested. */
+    fun kindFromName(name: String, mime: String): ReadKind? {
+        val ext = name.substringAfterLast('.', "").lowercase()
         return when {
             ext == "pdf" || mime == "application/pdf" -> ReadKind.PDF
             ext in setOf("docx", "docm", "dotx") || mime.contains("wordprocessingml") -> ReadKind.WORD
@@ -77,7 +82,7 @@ object Reader {
                 mime == "application/vnd.ms-excel" || mime == "application/vnd.ms-powerpoint" -> ReadKind.OLD_OFFICE
             ext == "csv" || mime == "text/csv" || mime == "text/comma-separated-values" -> ReadKind.CSV
             ext in setOf("txt", "md", "log", "json", "xml") || mime.startsWith("text/") -> ReadKind.TEXT
-            else -> sniff(ctx, uri)
+            else -> null
         }
     }
 

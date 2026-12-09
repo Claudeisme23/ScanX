@@ -555,4 +555,10 @@
         <item quantity="one">%1$d file received. It appears in ScanX in a moment.</item>
         <item quantity="other">%1$d files received. They appear in ScanX in a moment.</item>
     </plurals>
+
+    <!-- Crash reports -->
+    <string name="crash_reports">Crash reports</string>
+    <string name="crash_reports_none">No crash reports. If ScanX ever closes unexpectedly, a report is kept here on your phone. Nothing is sent unless you share it.</string>
+    <string name="crash_delete_all">Delete all</string>
+    <string name="crash_deleted">Deleted.</string>
 </resources>

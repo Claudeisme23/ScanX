@@ -1186,7 +1186,7 @@ class MainActivity : LockedActivity() {
         R.string.add_expense to R.drawable.m_receipt, R.string.save_contact to R.drawable.m_contact,
         R.string.watermark to R.drawable.m_watermark, R.string.export_word to R.drawable.m_doc,
         R.string.export_as to R.drawable.m_share, R.string.open_file to R.drawable.m_folder,
-        R.string.manage_scans to R.drawable.m_grid, R.string.scan_settings to R.drawable.m_filter, R.string.sync_title to R.drawable.m_backup,
+        R.string.manage_scans to R.drawable.m_grid, R.string.scan_settings to R.drawable.m_filter, R.string.sync_title to R.drawable.m_backup, R.string.crash_reports to R.drawable.m_info,
         R.string.table_csv to R.drawable.m_table, R.string.export_images to R.drawable.m_image,
         R.string.share_images to R.drawable.m_share, R.string.protect to R.drawable.m_lock,
         R.string.move_to_folder to R.drawable.m_folder, R.string.rename to R.drawable.m_rename,
@@ -1237,6 +1237,7 @@ class MainActivity : LockedActivity() {
         m.add(2, R.string.sync_title, 6, R.string.sync_title)
         m.add(2, R.string.storage, 6, R.string.storage)
         m.add(3, R.string.feedback, 7, R.string.feedback)
+        m.add(3, R.string.crash_reports, 7, R.string.crash_reports)
         m.add(3, R.string.tour, 7, R.string.tour)
         popup.setOnMenuItemClickListener {
             when (it.itemId) {
@@ -1257,6 +1258,7 @@ class MainActivity : LockedActivity() {
                 R.string.add_tile -> addTile()
                 R.string.storage -> showStorage()
                 R.string.feedback -> sendFeedback()
+                R.string.crash_reports -> showCrashReports()
                 R.string.tour -> Tour.show(this)
                 R.string.manage_scans -> historyLauncher.launch(Intent(this, HistoryActivity::class.java))
                 R.string.notes -> historyLauncher.launch(Intent(this, NotesActivity::class.java))
@@ -1514,6 +1516,60 @@ class MainActivity : LockedActivity() {
             }
             .setPositiveButton(R.string.ok, null)
             .show()
+    }
+
+    // ---- Crash reports: kept on the phone, shared only if the user chooses ----
+
+    private fun showCrashReports() {
+        background({ Feedback.crashReports(this) }) { reports ->
+            if (reports.isEmpty()) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.crash_reports)
+                    .setMessage(R.string.crash_reports_none)
+                    .setPositiveButton(R.string.ok, null)
+                    .show()
+                return@background
+            }
+            val labels = reports.map { Sync.formatDate(it.time) + "\n" + it.summary }.toTypedArray()
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.crash_reports)
+                .setItems(labels) { _, which -> showCrashReport(reports[which]) }
+                .setNeutralButton(R.string.crash_delete_all) { _, _ ->
+                    background({ Feedback.deleteAllReports(this) }) { toast(R.string.crash_deleted) }
+                }
+                .setNegativeButton(R.string.close, null)
+                .show()
+        }
+    }
+
+    private fun showCrashReport(report: Feedback.CrashReport) {
+        background({ report.file.readText().take(12_000) }) { text ->
+            val view = TextView(this).apply {
+                this.text = text
+                setTextIsSelectable(true)
+                textSize = 12f
+                typeface = android.graphics.Typeface.MONOSPACE
+                setTextColor(getColor(R.color.ink))
+                val pad = (20 * dp).toInt()
+                setPadding(pad, (8 * dp).toInt(), pad, 0)
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle(Sync.formatDate(report.time))
+                .setView(android.widget.ScrollView(this).apply { addView(view) })
+                .setPositiveButton(R.string.share) { _, _ ->
+                    background({ Feedback.shareCopy(this, report.file) }) { copy ->
+                        try {
+                            Lock.expectingReturn = true
+                            startActivity(Intent.createChooser(Exporter.shareFileIntent(this, copy, "text/plain"), null))
+                        } catch (_: Exception) { toast(R.string.error_generic) }
+                    }
+                }
+                .setNeutralButton(R.string.delete) { _, _ ->
+                    background({ report.file.delete() }) { toast(R.string.crash_deleted) }
+                }
+                .setNegativeButton(R.string.close, null)
+                .show()
+        }
     }
 
     private fun chooseOcrLanguage() {
