@@ -1,3 +1,49 @@
 <resources>
-    <style name="Theme.ScanX" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="Theme.ScanX" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_bars</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorOnPrimary">@color/ink</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="android:textColorHighlight">@color/accent_soft</item>
+        <item name="materialAlertDialogTheme">@style/ScanX.Dialog</item>
+        <item name="android:windowAnimationStyle">@style/ScanX.ScreenMotion</item>
+    </style>
+
+    <!-- Launch screen: the mark draws itself, then hands off to the home screen's intro. -->
+    <style name="Theme.ScanX.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash</item>
+        <item name="windowSplashScreenAnimationDuration">900</item>
+        <item name="postSplashScreenTheme">@style/Theme.ScanX</item>
+    </style>
+
+    <style name="ScanX.ScreenMotion" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/screen_open_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/screen_open_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/screen_close_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/screen_close_exit</item>
+    </style>
+
+    <style name="ScanX.DialogMotion" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/dialog_in</item>
+        <item name="android:windowExitAnimation">@anim/dialog_out</item>
+    </style>
+
+    <style name="ScanX.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorSurfaceContainerHigh">@color/surface</item>
+        <item name="android:windowAnimationStyle">@style/ScanX.DialogMotion</item>
+    </style>
+    <style name="Theme.ScanX.Camera" parent="Theme.ScanX">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
 </resources>

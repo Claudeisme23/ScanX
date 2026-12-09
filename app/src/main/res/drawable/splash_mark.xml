@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Splash icon: the ScanX mark on a 108 grid, drawn by avd_splash. Two strokes so each can draw on its own. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:name="line" android:pivotX="54" android:pivotY="54">
+        <path android:name="scan" android:pathData="M30,54 L78,54"
+            android:strokeWidth="0.5" android:strokeColor="@color/accent" android:trimPathEnd="0" />
+    </group>
+    <path android:name="x1" android:pathData="M40.8,40 L67.2,68"
+        android:strokeWidth="1.8" android:strokeColor="@color/ink" android:trimPathEnd="0" />
+    <path android:name="x2" android:pathData="M67.2,40 L40.8,68"
+        android:strokeWidth="1.8" android:strokeColor="@color/ink" android:trimPathEnd="0" />
+</vector>
